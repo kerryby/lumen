@@ -1,0 +1,23 @@
+# Зависимости и сборка
+node_modules/
+dist/
+dist-electron/
+release/
+.gradle/
+.kotlin/
+
+# Android
+local.properties
+android/app/build/
+android/probe/build/
+*.apk
+*.aab
+
+# Windows
+*.exe
+*.blockmap
+
+# Прочее
+.DS_Store
+Thumbs.db
+*.log

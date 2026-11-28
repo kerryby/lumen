@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Lumen — запуск production-сборки Electron-плеера из репозитория.
+#
+# Скрипт можно вызывать напрямую или через симлинк ~/.local/bin/lumen:
+# каталог приложения определяется по реальному пути скрипта, поэтому
+# репозиторий разрешено клонировать в любое место.
+set -euo pipefail
+
+script_dir="$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd)"
+app_dir="$(dirname -- "$script_dir")"
+electron="$app_dir/node_modules/electron/dist/electron"
+
+if [[ ! -x "$electron" ]]; then
+    echo "Lumen: не найден Electron в $app_dir — выполните yarn install" >&2
+    exit 1
+fi
+if [[ ! -f "$app_dir/dist/index.html" || ! -f "$app_dir/dist-electron/main.cjs" ]]; then
+    echo "Lumen: сборка отсутствует — выполните yarn build в $app_dir" >&2
+    exit 1
+fi
+
+exec "$electron" "$app_dir" "$@"

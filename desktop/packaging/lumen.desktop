@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Lumen
+GenericName=Music Player
+Comment=Музыкальный плеер с поиском по SoundCloud, Spotify, Яндекс.Музыке и YouTube Music
+Comment[en]=Music player with search across SoundCloud, Spotify, Yandex Music and YouTube Music
+Exec=sh -c "\\$HOME/.local/bin/lumen"
+Icon=lumen
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=music;audio;player;soundcloud;spotify;youtube;музыка;плеер;
+StartupWMClass=lumen

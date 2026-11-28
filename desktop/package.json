@@ -1,0 +1,47 @@
+{
+    "name": "lumen",
+    "version": "0.1.0",
+    "private": true,
+    "description": "Lumen — настольный музыкальный плеер с поиском по YouTube Music, SoundCloud, Spotify и Яндекс.Музыке",
+    "type": "module",
+    "main": "dist-electron/main.cjs",
+    "scripts": {
+        "dev": "concurrently -k -n vite,app -c magenta,green \"yarn dev:vite\" \"yarn dev:electron\"",
+        "dev:vite": "vite",
+        "dev:electron": "node scripts/build-electron.mjs && wait-on tcp:127.0.0.1:5173 && electron . --dev",
+        "build": "vite build && node scripts/build-electron.mjs",
+        "start": "electron .",
+        "typecheck": "tsc --noEmit",
+        "postinstall": "node scripts/ensure-electron.mjs",
+        "icon": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/make-icon.ps1",
+        "tools": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install-tools.ps1",
+        "shortcuts": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/install.ps1",
+        "dist": "yarn build && electron-builder --win",
+        "dist:dir": "yarn build && electron-builder --win --dir",
+        "dist:portable": "yarn build && electron-builder --win portable"
+    },
+    "dependencies": {
+        "@fastify/cookie": "^11.1.5",
+        "@fastify/static": "^10.1.10",
+        "fastify": "^5.12.8",
+        "hls.js": "^1.7.4",
+        "react": "^19.3.1",
+        "react-dom": "^19.3.1",
+        "zod": "^4.6.7",
+        "zustand": "^5.1.0"
+    },
+    "devDependencies": {
+        "@types/node": "^24.10.1",
+        "@types/react": "^19.2.7",
+        "@types/react-dom": "^19.2.3",
+        "@vitejs/plugin-react": "^6.3.0",
+        "concurrently": "^10.0.7",
+        "electron": "^45.3.1",
+        "electron-builder": "^26.18.0",
+        "esbuild": "^0.28.2",
+        "tsx": "^4.23.15",
+        "typescript": "^7.0.2",
+        "vite": "^8.3.8",
+        "wait-on": "^9.5.1"
+    }
+}

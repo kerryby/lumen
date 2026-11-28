@@ -1,0 +1,10 @@
+* text=auto
+
+# Bash-скрипты должны оставаться с LF, иначе Linux не сможет их запустить.
+*.sh text eol=lf
+lumen text eol=lf
+
+# Windows-скрипты — с CRLF.
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
