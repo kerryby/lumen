@@ -4,7 +4,9 @@ import { resolveStream, searchAll } from '../server/providers';
 import type { ProviderId, Track } from '../shared/types';
 
 configureTools({
-    dirs: [path.join(process.env.LOCALAPPDATA ?? '', 'Lumen', 'bin')],
+    dirs: process.platform === 'linux'
+        ? [path.join(process.env.HOME ?? '', '.local', 'bin')]
+        : [path.join(process.env.LOCALAPPDATA ?? '', 'Lumen', 'bin')],
 });
 
 const context = { quality: 'best' as const };

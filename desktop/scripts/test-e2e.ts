@@ -5,7 +5,9 @@ import { createServer } from '../server';
 import { configureTools } from '../server/tools';
 import type { ProviderId, Track } from '../shared/types';
 
-const toolDirs = [path.join(process.env.LOCALAPPDATA ?? '', 'Lumen', 'bin')];
+const toolDirs = process.platform === 'linux'
+    ? [path.join(process.env.HOME ?? '', '.local', 'bin')]
+    : [path.join(process.env.LOCALAPPDATA ?? '', 'Lumen', 'bin')];
 configureTools({ dirs: toolDirs });
 
 const dataDir = mkdtempSync(path.join(os.tmpdir(), 'lumen-e2e-'));
