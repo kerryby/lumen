@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ProviderId, SearchResponse, Track } from '../shared/types';
+import type { ProviderId, RecommendationType, SearchResponse, Track } from '../shared/types';
 import { AuthScreen } from './components/AuthScreen';
 import { EqualizerBars } from './components/EqualizerBars';
 import { PlayerBar } from './components/PlayerBar';
@@ -65,6 +65,8 @@ export function App() {
     const [searchFamiliarity, setSearchFamiliarity] = useState<FamiliarityFilter>('all');
     const [recommendationLanguage, setRecommendationLanguage] = useState<LanguageFilter>('all');
     const [recommendationFamiliarity, setRecommendationFamiliarity] = useState<FamiliarityFilter>('all');
+    const [recommendationType, setRecommendationType] = useState<RecommendationType>('library');
+    const [recommendationAlbum, setRecommendationAlbum] = useState<{ album: string; artist: string } | null>(null);
 
     const [recommendations, setRecommendations] = useState<Track[]>([]);
     const [recommendationReason, setRecommendationReason] = useState('');
@@ -111,6 +113,8 @@ export function App() {
         setRecommendationsError(null);
         setRecommendationsMoreError(null);
         setRecommendationsAttempted(false);
+        setRecommendationType('library');
+        setRecommendationAlbum(null);
         recommendationsOffset.current = 0;
         recommendationsHasMoreRef.current = false;
         recommendationsBusy.current = false;
@@ -268,7 +272,7 @@ export function App() {
             }
             try {
                 const offset = isMore ? recommendationsOffset.current : 0;
-                const response = await api.recommendations(offset, 24, mode === 'refresh');
+                const response = await api.recommendations(offset, 24, mode === 'refresh', recommendationType, recommendationAlbum?.album, recommendationAlbum?.artist);
                 if (requestId !== recommendationsRequest.current) return;
                 setRecommendations((previous) =>
                     isMore ? [...previous, ...response.tracks] : response.tracks,
@@ -299,19 +303,34 @@ export function App() {
                 }
             }
         },
-        [],
+        [recommendationType, recommendationAlbum],
     );
+
+    useEffect(() => {
+        recommendationsRequest.current += 1;
+        recommendationsBusy.current = false;
+        recommendationsOffset.current = 0;
+        recommendationsHasMoreRef.current = false;
+        setRecommendations([]);
+        setRecommendationReason('');
+        setRecommendationsLoading(false);
+        setRecommendationsLoadingMore(false);
+        setRecommendationsHasMore(false);
+        setRecommendationsError(null);
+        setRecommendationsMoreError(null);
+        setRecommendationsAttempted(false);
+    }, [recommendationType, recommendationAlbum]);
 
     const loadMoreRecommendations = useCallback((): void => {
         void loadRecommendations('more');
     }, [loadRecommendations]);
 
     useEffect(() => {
-        if (view !== 'recommendations' || !user || recommendationsAttempted) {
+        if (view !== 'recommendations' || !user || recommendationsAttempted || recommendationsBusy.current || (recommendationType === 'album' && !recommendationAlbum)) {
             return;
         }
         void loadRecommendations();
-    }, [view, user, recommendationsAttempted, loadRecommendations]);
+    }, [view, user, recommendationsAttempted, loadRecommendations, recommendationType, recommendationAlbum]);
 
     const handleQueryChange = (value: string): void => {
         setQuery(value);
@@ -377,6 +396,10 @@ export function App() {
                                         onRefresh={() => void loadRecommendations('refresh')}
                                         onLoadMore={loadMoreRecommendations}
                                         onNavigateSearch={() => openSearch()}
+                                        type={recommendationType}
+                                        album={recommendationAlbum}
+                                        onTypeChange={setRecommendationType}
+                                        onAlbumChange={setRecommendationAlbum}
                                         language={recommendationLanguage}
                                         familiarity={recommendationFamiliarity}
                                         onLanguageChange={setRecommendationLanguage}

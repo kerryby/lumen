@@ -102,6 +102,8 @@ export interface PlaybackSource {
     expiresAt?: number;
 }
 
+export type RecommendationType = 'library' | 'album' | 'popular';
+
 export interface RecommendationsResponse {
     tracks: Track[];
     reason: string;

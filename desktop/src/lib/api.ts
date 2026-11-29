@@ -174,11 +174,17 @@ export const api = {
         offset = 0,
         limit = 24,
         refresh = false,
+        type: 'library' | 'album' | 'popular' = 'library',
+        album?: string,
+        artist?: string,
     ): Promise<RecommendationsResponse> => {
         const params = new URLSearchParams({
             offset: String(offset),
             limit: String(limit),
         });
+        params.set('type', type);
+        if (album) params.set('album', album);
+        if (artist) params.set('artist', artist);
         if (refresh) {
             params.set('refresh', '1');
         }

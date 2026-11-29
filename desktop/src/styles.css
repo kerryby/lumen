@@ -1688,6 +1688,25 @@ textarea {
     font-size: 9.5px;
 }
 
+.recommendation-filter-menu { position: relative; }
+.recommendation-filter-panel {
+    position: absolute;
+    z-index: 20;
+    right: 0;
+    top: calc(100% + 8px);
+    width: 260px;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+    box-shadow: 0 12px 30px #0006;
+    display: grid;
+    gap: 12px;
+}
+.recommendation-filter-panel label { display: grid; gap: 5px; }
+.recommendation-filter-panel select { width: 100%; padding: 7px 10px; border: 1px solid var(--line); border-radius: var(--radius-md); color: var(--text); background: var(--panel); font: inherit; }
+.recommendation-filter-panel .settings-note { margin: 0; }
+
 .recommendation-loading {
     padding: 10px 0 0;
 }

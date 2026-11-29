@@ -77,6 +77,11 @@ export const recommendationsQuerySchema = z.object({
     offset: z.coerce.number().int().min(0).max(10_000).default(0),
     limit: z.coerce.number().int().min(1).max(30).default(24),
     refresh: z.coerce.number().int().min(0).max(1).default(0),
+    type: z.enum(['library', 'album', 'popular']).default('library'),
+    album: z.string().trim().min(1).max(300).optional(),
+    artist: z.string().trim().min(1).max(300).optional(),
+}).refine((query) => query.type !== 'album' || Boolean(query.album && query.artist), {
+    message: 'Выберите альбом',
 });
 
 export const historySchema = z.object({

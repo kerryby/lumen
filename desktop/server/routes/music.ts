@@ -424,7 +424,8 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
                 error: parsed.error.issues[0]?.message ?? 'Неверный запрос',
             });
         }
-        const { offset, limit, refresh } = parsed.data;
+        const { offset, limit, refresh, type, album, artist } = parsed.data;
+        const feedKey = JSON.stringify([request.user.id, type, album ?? '', artist ?? '']);
         pruneRecommendationFeeds();
 
         const context = contextFor(request);
@@ -443,22 +444,41 @@ export async function musicRoutes(app: FastifyInstance): Promise<void> {
         for (const track of library) {
             artistScores.set(track.artist, (artistScores.get(track.artist) ?? 0) + 3);
         }
-        for (const track of history) {
-            artistScores.set(track.artist, (artistScores.get(track.artist) ?? 0) + 1);
-        }
         const topArtists = [...artistScores.entries()]
             .sort((a, b) => b[1] - a[1])
             .slice(0, 2)
             .map(([artist]) => artist);
 
-        let feed = refresh === 1 ? undefined : recommendationFeeds.get(request.user.id);
+        if (type === 'album' && !library.some((track) => track.album === album && track.artist === artist)) {
+            return reply.code(400).send({ error: 'Альбом не найден в библиотеке' });
+        }
+        let feed = refresh === 1 ? undefined : recommendationFeeds.get(feedKey);
         if (!feed) {
-            feed = createRecommendationFeed(library, history, topArtists);
-            recommendationFeeds.set(request.user.id, feed);
+            const seeds = type === 'album' ? [artist!] : type === 'popular' ? [] : topArtists;
+            feed = createRecommendationFeed(library, history, seeds);
+            if (type === 'album') {
+                feed.reason = `По исполнителю альбома «${album}»: ${artist}`;
+                feed.terms = [];
+                feed.popularLoaded = true;
+            } else if (type === 'popular') {
+                feed.reason = 'Популярные треки';
+                feed.terms = [];
+            }
+            recommendationFeeds.set(feedKey, feed);
             try {
-                await seedRecommendationFeed(feed, context, topArtists);
+                if (type === 'library' && seeds.length === 0) {
+                    feed.reason = 'Добавьте музыку в библиотеку';
+                    feed.exhausted = true;
+                } else if (type === 'album') {
+                    const available = await availableFeedProviders();
+                    const result = await searchAll(artist!, available, 10, context);
+                    for (const track of result.tracks) appendRecommendation(feed, track, normalizeSignature(artist!));
+                } else {
+                    await seedRecommendationFeed(feed, context, seeds);
+                }
+                if (type === 'popular' || type === 'album') feed.exhausted = true;
             } catch (error) {
-                recommendationFeeds.delete(request.user.id);
+                recommendationFeeds.delete(feedKey);
                 const message = error instanceof Error ? error.message : String(error);
                 return reply.code(502).send({ error: message });
             }
