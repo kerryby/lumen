@@ -1,4 +1,5 @@
 import type { ProviderId, SearchResponse } from '../../shared/types';
+import { filterTracks, type FamiliarityFilter, type LanguageFilter } from '../lib/track-filters';
 import { PROVIDER_LABELS } from '../../shared/types';
 import { plural } from '../lib/format';
 import { shuffleCopy } from '../lib/shuffle';
@@ -19,6 +20,10 @@ interface SearchViewProps {
     error: string | null;
     onSuggestion: (query: string) => void;
     onRetry: () => void;
+    language: LanguageFilter;
+    familiarity: FamiliarityFilter;
+    onLanguageChange: (value: LanguageFilter) => void;
+    onFamiliarityChange: (value: FamiliarityFilter) => void;
 }
 
 const SUGGESTIONS = ['Molchat Doma', 'Tame Impala', 'Кино', 'Billie Eilish', 'Lo-fi', 'Fred again..'];
@@ -31,16 +36,21 @@ export function SearchView({
     error,
     onSuggestion,
     onRetry,
+    language,
+    familiarity,
+    onLanguageChange,
+    onFamiliarityChange,
 }: SearchViewProps) {
     const playFromList = usePlayerStore((state) => state.playFromList);
     const library = useLibraryStore((state) => state.tracks);
-    const shelf = library.slice(0, 6);
+    const shelf = library.filter((track) => providers.includes(track.provider)).slice(0, 6);
     const today = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' }).format(
         new Date(),
     );
     const trimmed = query.trim();
-    const total = result?.tracks.length ?? 0;
-    const errors = result ? Object.entries(result.errors) : [];
+    const filteredTracks = result ? filterTracks(result.tracks.filter((track) => providers.includes(track.provider)), language, familiarity, new Set(library.map((track) => track.key))) : [];
+    const total = filteredTracks.length;
+    const errors = result ? Object.entries(result.errors).filter(([provider]) => providers.includes(provider as ProviderId)) : [];
     const unavailable = providers.filter(
         (id) =>
             !result?.tracks.some((track) => track.provider === id) &&
@@ -158,6 +168,25 @@ export function SearchView({
                 </div>
             </header>
 
+            <p className="settings-note">Язык определяется приблизительно по названию, знакомые — по библиотеке.</p>
+            <div className="track-filters">
+                <label>Язык
+                    <select value={language} onChange={(event) => onLanguageChange(event.target.value as LanguageFilter)}>
+                        <option value="all">Любой</option>
+                        <option value="ru">Русский (приблизительно)</option>
+                        <option value="en">Английский</option>
+                        <option value="instrumental">Без слов</option>
+                    </select>
+                </label>
+                <label>Узнаваемость
+                    <select value={familiarity} onChange={(event) => onFamiliarityChange(event.target.value as FamiliarityFilter)}>
+                        <option value="all">Любая</option>
+                        <option value="familiar">Знакомые</option>
+                        <option value="unknown">Незнакомые</option>
+                    </select>
+                </label>
+            </div>
+
             {error ? (
                 <div className="inline-error" role="alert">
                     <Icon name="close" size={16} />
@@ -179,6 +208,7 @@ export function SearchView({
                 </div>
             ) : null}
 
+            {providers.length === 0 ? <p>Все источники выключены. Включите хотя бы один источник вверху.</p> : null}
             {loading && !result ? <SkeletonRows count={8} /> : null}
 
             {!loading && !error && result && total === 0 ? (
@@ -186,7 +216,7 @@ export function SearchView({
                     <EmptyState
                         icon="search"
                         title="Ничего не нашлось"
-                        description="Попробуйте другое написание, уберите лишние источники или проверьте раскладку."
+                        description="Попробуйте изменить фильтры или запрос и проверить раскладку."
                     />
                     <div className="search-suggestions centered">
                         {SUGGESTIONS.slice(0, 4).map((suggestion) => (
@@ -206,7 +236,7 @@ export function SearchView({
             {result && total > 0 ? (
                 <div className="result-groups">
                     {providers.map((provider) => {
-                        const tracks = result.tracks.filter((track) => track.provider === provider);
+                        const tracks = filteredTracks.filter((track) => track.provider === provider);
                         if (tracks.length === 0) return null;
                         return (
                             <section className="result-group" key={provider}>

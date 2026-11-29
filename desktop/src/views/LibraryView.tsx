@@ -18,6 +18,14 @@ interface LibraryViewProps {
 
 export function LibraryView({ onNavigateSearch }: LibraryViewProps) {
     const tracks = useLibraryStore((state) => state.tracks);
+    const playlists = useLibraryStore((state) => state.playlists);
+    const selectedPlaylist = useLibraryStore((state) => state.selectedPlaylist);
+    const selectPlaylist = useLibraryStore((state) => state.selectPlaylist);
+    const deletePlaylist = useLibraryStore((state) => state.deletePlaylist);
+    const addPlaylistTrack = useLibraryStore((state) => state.addPlaylistTrack);
+    const removePlaylistTrack = useLibraryStore((state) => state.removePlaylistTrack);
+    const reorder = useLibraryStore((state) => state.reorder);
+    const playlist = playlists.find((item) => item.id === selectedPlaylist);
     const status = useLibraryStore((state) => state.status);
     const load = useLibraryStore((state) => state.load);
     const playFromList = usePlayerStore((state) => state.playFromList);
@@ -58,8 +66,8 @@ export function LibraryView({ onNavigateSearch }: LibraryViewProps) {
         };
     }, [tab]);
 
-    const visible = tab === 'liked' ? tracks : history;
-    const loading =
+    const visible = playlist ? playlist.tracks : tab === 'liked' ? tracks : history;
+    const loading = playlist ? false :
         tab === 'liked' ? status === 'loading' && tracks.length === 0 : historyStatus === 'loading';
 
     const playAll = (shuffle: boolean): void => {
@@ -75,7 +83,7 @@ export function LibraryView({ onNavigateSearch }: LibraryViewProps) {
         <div className="view library-view">
             <header className="view-header">
                 <div>
-                    <h1>Библиотека</h1>
+                    <h1>{playlist?.name ?? 'Библиотека'}</h1>
                     <p>
                         {tracks.length > 0
                             ? `${tracks.length} ${plural(tracks.length, 'любимый трек', 'любимых трека', 'любимых треков')} — всё, что вы сохранили`
@@ -83,6 +91,7 @@ export function LibraryView({ onNavigateSearch }: LibraryViewProps) {
                     </p>
                 </div>
                 <div className="view-header-actions">
+                    {playlist ? <button type="button" className="button button-ghost button-small" onClick={() => { if (window.confirm(`Удалить плейлист «${playlist.name}»?`)) void deletePlaylist(playlist.id); }}>Удалить плейлист</button> : null}
                     <button
                         type="button"
                         className="button button-ghost button-small"
@@ -104,7 +113,7 @@ export function LibraryView({ onNavigateSearch }: LibraryViewProps) {
                 </div>
             </header>
 
-            <div className="library-tabs" role="tablist" aria-label="Разделы библиотеки">
+            {!playlist ? <div className="library-tabs" role="tablist" aria-label="Разделы библиотеки">
                 <button
                     type="button"
                     role="tab"
@@ -126,9 +135,9 @@ export function LibraryView({ onNavigateSearch }: LibraryViewProps) {
                     <Icon name="headphones" size={16} />
                     Недавнее
                 </button>
-            </div>
+            </div> : <button type="button" className="text-button" onClick={() => selectPlaylist(null)}>К библиотеке</button>}
 
-            {historyError && tab === 'history' ? (
+            {historyError && !playlist && tab === 'history' ? (
                 <div className="inline-error" role="alert">
                     <Icon name="close" size={16} />
                     <span>{historyError}</span>
@@ -144,7 +153,7 @@ export function LibraryView({ onNavigateSearch }: LibraryViewProps) {
 
             {loading ? <SkeletonRows count={7} /> : null}
 
-            {!loading && tab === 'liked' && tracks.length === 0 ? (
+            {!loading && !playlist && tab === 'liked' && tracks.length === 0 ? (
                 <EmptyState
                     icon="heart"
                     title="Пока пусто"
@@ -153,7 +162,7 @@ export function LibraryView({ onNavigateSearch }: LibraryViewProps) {
                 />
             ) : null}
 
-            {!loading && tab === 'history' && history.length === 0 && !historyError ? (
+            {!loading && !playlist && tab === 'history' && history.length === 0 && !historyError ? (
                 <EmptyState
                     icon="headphones"
                     title="Вы ещё ничего не слушали"
@@ -162,16 +171,28 @@ export function LibraryView({ onNavigateSearch }: LibraryViewProps) {
                 />
             ) : null}
 
+            {!loading && playlist && visible.length === 0 ? (
+                <EmptyState icon="library" title="Плейлист пуст" description="Добавьте треки из библиотеки или недавнего." action={{ label: 'К библиотеке', onClick: () => selectPlaylist(null) }} />
+            ) : null}
+
             {!loading && visible.length > 0 ? (
                 <div className="track-list library-list">
                     {visible.map((track, index) => (
-                        <TrackRow
-                            key={`${track.key}-${index}`}
-                            track={track}
-                            queue={visible}
-                            index={index}
-                            compact
-                        />
+                        <div key={`${track.key}-${index}`}>
+                            <TrackRow track={track} queue={visible} index={index} compact />
+                            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+                                {playlist ? <button type="button" className="text-button" onClick={() => void removePlaylistTrack(playlist.id, track)}>Удалить из плейлиста</button> : <>
+                                    {tab === 'liked' ? <>
+                                        <button type="button" className="text-button" disabled={index === 0} aria-label="Переместить выше" onClick={() => void reorder(index, index - 1)}>↑</button>
+                                        <button type="button" className="text-button" disabled={index === visible.length - 1} aria-label="Переместить ниже" onClick={() => void reorder(index, index + 1)}>↓</button>
+                                    </> : null}
+                                    {playlists.length ? <select aria-label="Добавить в плейлист" value="" onChange={(event) => { if (event.target.value) void addPlaylistTrack(event.target.value, track); }}>
+                                        <option value="">В плейлист…</option>
+                                        {playlists.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                                    </select> : null}
+                                </>}
+                            </div>
+                        </div>
                     ))}
                 </div>
             ) : null}

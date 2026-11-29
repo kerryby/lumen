@@ -24,6 +24,8 @@ export const EQ_PRESET_LABELS: Record<string, string> = {
 
 export const DEFAULT_SETTINGS: Settings = {
     theme: 'graphite',
+    customColor: '#c9704a',
+    appearance: 'normal',
     crossfadeEnabled: true,
     crossfadeSec: 6,
     eqEnabled: false,

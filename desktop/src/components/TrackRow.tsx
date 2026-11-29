@@ -22,6 +22,8 @@ export function TrackRow({ track, queue, index = 0, compact = false }: TrackRowP
     const liked = useIsLiked(track.key);
     const busy = useLibraryStore((state) => state.busy.has(track.key));
     const toggleLike = useLibraryStore((state) => state.toggle);
+    const playlists = useLibraryStore((state) => state.playlists);
+    const addPlaylistTrack = useLibraryStore((state) => state.addPlaylistTrack);
     const isCurrent = currentKey === track.key;
 
     const play = (): void => {
@@ -76,6 +78,22 @@ export function TrackRow({ track, queue, index = 0, compact = false }: TrackRowP
             <ProviderBadge provider={track.provider} compact />
             <div className="track-duration">{formatDuration(track.durationMs)}</div>
             <div className="track-actions">
+                {playlists.length > 0 ? (
+                    <select
+                        aria-label="Добавить в плейлист"
+                        title="Добавить в плейлист"
+                        value=""
+                        onClick={(event) => event.stopPropagation()}
+                        onKeyDown={(event) => event.stopPropagation()}
+                        onChange={(event) => {
+                            event.stopPropagation();
+                            if (event.target.value) void addPlaylistTrack(event.target.value, track);
+                        }}
+                    >
+                        <option value="">В плейлист…</option>
+                        {playlists.map((playlist) => <option key={playlist.id} value={playlist.id}>{playlist.name}</option>)}
+                    </select>
+                ) : null}
                 <button
                     type="button"
                     className={`icon-button ${liked ? 'is-liked' : ''}`}

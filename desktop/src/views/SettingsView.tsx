@@ -213,7 +213,7 @@ export function SettingsView() {
             <section className="settings-section">
                 <div className="settings-section-head">
                     <h2>Оформление</h2>
-                    <span>Тёмная, светлая, бумага и цвет трека</span>
+                    <span>Тёмная, светлая, бумага, цвет трека или свой цвет</span>
                 </div>
                 <div className="theme-grid">
                     {THEMES.map((theme) => (
@@ -239,12 +239,47 @@ export function SettingsView() {
                         </button>
                     ))}
                 </div>
+                {settings.theme === 'custom' ? (
+                    <label className="custom-color-picker">
+                        Цвет программы
+                        <input
+                            type="color"
+                            value={settings.customColor}
+                            onChange={(event) => update({ customColor: event.target.value })}
+                        />
+                        <span>{settings.customColor.toUpperCase()}</span>
+                    </label>
+                ) : null}
                 {settings.theme === 'auto' ? (
                     <p className="settings-note">
                         <Icon name="sparkles" size={15} />
                         Акцент и фон подстраиваются под обложку текущего трека.
                     </p>
                 ) : null}
+            </section>
+
+            <section className="settings-section">
+                <div className="settings-section-head">
+                    <h2>Вид приложения</h2>
+                    <span>Прозрачность и размытие поверхностей</span>
+                </div>
+                <div className="segmented appearance-options">
+                    {([
+                        ['normal', 'Обычный'],
+                        ['liquid', 'Liquid Glass'],
+                        ['translucent', 'Translucent'],
+                        ['blur', 'Blur'],
+                    ] as const).map(([id, label]) => (
+                        <button
+                            key={id}
+                            type="button"
+                            className={settings.appearance === id ? 'is-active' : ''}
+                            onClick={() => update({ appearance: id })}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                </div>
             </section>
 
             <section className="settings-section">

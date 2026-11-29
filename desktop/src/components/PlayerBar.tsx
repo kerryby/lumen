@@ -55,19 +55,8 @@ export function PlayerBar() {
     const seekStyle = { '--seek': `${percent}%` } as CSSProperties;
     const volumeStyle = { '--volume': `${(muted ? 0 : volume) * 100}%` } as CSSProperties;
     const repeatActive = repeat !== 'off';
-    const playbackActive =
-        Math.abs(settings.playbackRate - 1) > 0.001 ||
-        settings.spatialDimension > 0 ||
-        settings.spatialReverb !== 'off';
-    const playbackBadge = [
-        Math.abs(settings.playbackRate - 1) > 0.001
-            ? formatPlaybackRate(settings.playbackRate)
-            : null,
-        settings.spatialDimension > 0 ? `${settings.spatialDimension}D` : null,
-        settings.spatialReverb !== 'off' ? 'объём' : null,
-    ]
-        .filter(Boolean)
-        .join(' · ');
+    const playbackActive = Math.abs(settings.playbackRate - 1) > 0.001;
+    const playbackBadge = playbackActive ? formatPlaybackRate(settings.playbackRate) : '';
 
     return (
         <footer className="playerbar">

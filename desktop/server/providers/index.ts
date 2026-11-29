@@ -1,8 +1,9 @@
+import { createHmac, randomBytes } from 'node:crypto';
 import type { ProviderId, SearchResponse, Track } from '../../shared/types';
 import { soundcloudProvider } from './soundcloud';
 import { spotifyProvider } from './spotify';
 import { yandexProvider } from './yandex';
-import { detectYtDlp, youtubeProvider } from './youtube';
+import { detectYtDlp, invalidateYoutubeStream, youtubeProvider } from './youtube';
 import type { MusicProvider, ProviderContext, ResolvedStream } from './types';
 import { TtlCache } from './cache';
 
@@ -15,6 +16,18 @@ const providers: Record<ProviderId, MusicProvider> = {
 
 const searchCache = new TtlCache<Track[]>(300);
 const streamCache = new TtlCache<ResolvedStream>(200);
+const cacheIdentityKey = randomBytes(32);
+
+function credentialIdentity(context: ProviderContext): string {
+    return createHmac('sha256', cacheIdentityKey)
+        .update(JSON.stringify([
+            context.soundcloudClientId ?? null,
+            context.yandexToken ?? null,
+            context.spotifyClientId ?? null,
+            context.spotifyClientSecret ?? null,
+        ]))
+        .digest('hex');
+}
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
     return new Promise<T>((resolve, reject) => {
@@ -51,7 +64,7 @@ export async function searchAll(
     const unique = Array.from(new Set(requested)).filter((id): id is ProviderId => id in providers);
     const results = await Promise.allSettled(
         unique.map(async (id) => {
-            const cacheKey = `${id}:${query.trim().toLowerCase()}:${limit}:${context.yandexToken ? 'auth' : 'anon'}`;
+            const cacheKey = JSON.stringify([id, query.trim().toLowerCase(), limit, credentialIdentity(context)]);
             const cached = searchCache.get(cacheKey);
             if (cached) {
                 return { id, tracks: cached };
@@ -94,8 +107,13 @@ export async function resolveStream(
         throw new Error('Неизвестный источник трека');
     }
     await ensureAvailable(track.provider);
-    const cacheKey = `${track.provider}:${track.id}:${context.quality}:${context.yandexToken ? 'auth' : 'anon'}`;
-    const cached = force ? undefined : streamCache.get(cacheKey);
+    const cacheKey = JSON.stringify([track.provider, track.id, context.quality, credentialIdentity(context)]);
+    const previous = streamCache.get(cacheKey);
+    if (force && previous) {
+        invalidateYoutubeStream(previous.url);
+        streamCache.delete(cacheKey);
+    }
+    const cached = force ? undefined : previous;
     if (cached) {
         return cached;
     }

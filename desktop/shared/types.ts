@@ -28,6 +28,12 @@ export interface Track {
     preview?: boolean;
 }
 
+export interface Playlist {
+    id: string;
+    name: string;
+    tracks: Track[];
+}
+
 export interface User {
     id: string;
     username: string;
@@ -35,15 +41,18 @@ export interface User {
     createdAt: number;
 }
 
-export type ThemeId = 'graphite' | 'day' | 'paper' | 'auto';
+export type ThemeId = 'graphite' | 'day' | 'paper' | 'auto' | 'custom';
+export type AppearanceStyle = 'normal' | 'liquid' | 'translucent' | 'blur';
 
-export const THEME_IDS: ThemeId[] = ['graphite', 'day', 'paper', 'auto'];
+export const THEME_IDS: ThemeId[] = ['graphite', 'day', 'paper', 'auto', 'custom'];
 
 export type AudioQuality = 'best' | 'high' | 'normal';
 export type SpatialReverb = 'off' | 'headphones' | 'room' | 'hall';
 
 export interface Settings {
     theme: ThemeId;
+    customColor: string;
+    appearance: AppearanceStyle;
     crossfadeEnabled: boolean;
     crossfadeSec: number;
     eqEnabled: boolean;

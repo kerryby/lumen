@@ -257,7 +257,12 @@ async function resolve(track: Track, context: ProviderContext): Promise<Resolved
     });
 
     let lastError = 'SoundCloud не отдал поток';
+    let encryptedOnly = true;
     for (const transcoding of ordered) {
+        if (transcoding.format?.protocol?.includes('encrypted')) {
+            continue;
+        }
+        encryptedOnly = false;
         const clientId = context.soundcloudClientId ?? (await discoverClientId());
         try {
             const url = new URL(transcoding.url);
@@ -285,6 +290,9 @@ async function resolve(track: Track, context: ProviderContext): Promise<Resolved
         } catch (error) {
             lastError = error instanceof Error ? error.message : String(error);
         }
+    }
+    if (encryptedOnly) {
+        throw new Error('SoundCloud предоставил только защищённые DRM-потоки, которые не поддерживаются');
     }
     throw new Error(`SoundCloud не отдал поток (${lastError})`);
 }

@@ -22,28 +22,12 @@ export function Sidebar({ view, onNavigate }: SidebarProps) {
     const user = useAuthStore((state) => state.user);
     const logout = useAuthStore((state) => state.logout);
     const libraryCount = useLibraryStore((state) => state.tracks.length);
-    const services = useSettingsStore((state) => state.services);
+    const playlists = useLibraryStore((state) => state.playlists);
+    const selectedPlaylist = useLibraryStore((state) => state.selectedPlaylist);
+    const selectPlaylist = useLibraryStore((state) => state.selectPlaylist);
+    const createPlaylist = useLibraryStore((state) => state.createPlaylist);
     const settings = useSettingsStore((state) => state.settings);
     const updateSettings = useSettingsStore((state) => state.update);
-
-    const serviceRows = [
-        {
-            label: 'YouTube Music',
-            state: services ? (services.youtube.configured ? 'ok' : 'off') : 'muted',
-        },
-        {
-            label: 'SoundCloud',
-            state: services ? (services.soundcloud.configured ? 'ok' : 'warn') : 'muted',
-        },
-        {
-            label: 'Spotify',
-            state: services ? (services.spotify.configured ? 'ok' : 'muted') : 'muted',
-        },
-        {
-            label: 'Яндекс.Музыка',
-            state: services ? (services.yandex.mode === 'full' ? 'ok' : 'warn') : 'muted',
-        },
-    ];
 
     return (
         <aside className="sidebar">
@@ -64,7 +48,7 @@ export function Sidebar({ view, onNavigate }: SidebarProps) {
                         type="button"
                         className={`nav-button ${view === item.id ? 'is-active' : ''}`}
                         title={item.label}
-                        onClick={() => onNavigate(item.id)}
+                        onClick={() => { if (item.id === 'library') selectPlaylist(null); onNavigate(item.id); }}
                     >
                         <Icon name={item.icon} size={19} />
                         <span>{item.label}</span>
@@ -76,20 +60,16 @@ export function Sidebar({ view, onNavigate }: SidebarProps) {
             </nav>
 
             <div className="sidebar-section">
-                <div className="sidebar-label">Источники</div>
-                <button
-                    type="button"
-                    className="service-list"
-                    onClick={() => onNavigate('settings')}
-                    title="Настроить источники"
-                >
-                    {serviceRows.map((row) => (
-                        <span className="service-row" key={row.label}>
-                            <span className={`status-dot is-${row.state}`} />
-                            <span>{row.label}</span>
-                        </span>
-                    ))}
-                </button>
+                <div className="sidebar-label">Плейлисты</div>
+                <button type="button" className="nav-button" onClick={() => {
+                    const name = window.prompt('Название плейлиста');
+                    if (name?.trim()) { void createPlaylist(name); onNavigate('library'); }
+                }}>+ Создать плейлист</button>
+                {playlists.map((playlist) => (
+                    <button key={playlist.id} type="button" className={`nav-button ${view === 'library' && selectedPlaylist === playlist.id ? 'is-active' : ''}`} onClick={() => { selectPlaylist(playlist.id); onNavigate('library'); }}>
+                        <Icon name="library" size={17} /><span>{playlist.name}</span><span className="nav-badge">{playlist.tracks.length}</span>
+                    </button>
+                ))}
             </div>
 
             <div className="sidebar-section sidebar-themes">

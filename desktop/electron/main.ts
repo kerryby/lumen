@@ -32,8 +32,6 @@ if (!gotLock) {
     let mainWindow: BrowserWindow | null = null;
 
     function toolsDirectory(): string {
-        // На Windows утилиты, скачанные install-tools.ps1, живут вне профиля
-        // синхронизации; на Linux — в обычном ~/.local/bin.
         if (process.platform === 'win32') {
             const base = process.env.LOCALAPPDATA || app.getPath('userData');
             return path.join(base, APP_NAME, 'bin');

@@ -1,5 +1,5 @@
 import Hls from 'hls.js';
-import type { PlaybackSource, SpatialReverb, SpatialSettings, Track } from '../../shared/types';
+import type { PlaybackSource, Track } from '../../shared/types';
 import { api } from '../lib/api';
 
 export interface EngineStatePatch {
@@ -25,22 +25,10 @@ export interface EngineCallbacks {
 interface Deck {
     audio: HTMLAudioElement;
     gain: GainNode | null;
-    spatial: SpatialNodes | null;
     hls: Hls | null;
     track: Track | null;
     ready: boolean;
     loadId: number;
-}
-
-interface SpatialNodes {
-    dry: GainNode;
-    wet: GainNode;
-    convolver: ConvolverNode;
-    panner: StereoPannerNode;
-    panner2: StereoPannerNode;
-    lowPass: BiquadFilterNode;
-    highPass: BiquadFilterNode;
-    sum: GainNode;
 }
 
 const EQ_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
@@ -48,40 +36,6 @@ const EQ_FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 const MIN_PLAYBACK_RATE = 0.25;
 const MAX_PLAYBACK_RATE = 2;
 const RATE_RAMP_MS = 300;
-// 16D в Dotify делит сигнал на две полосы и разводит их двумя паннерами.
-const SPLIT_FREQUENCY = 1800;
-
-const REVERB_SPECS: Record<
-    Exclude<SpatialReverb, 'off'>,
-    { seconds: number; exponent: number; dry: number; wet: number }
-> = {
-    headphones: { seconds: 0.25, exponent: 4, dry: 0.95, wet: 0.25 },
-    room: { seconds: 0.8, exponent: 2.5, dry: 0.9, wet: 0.4 },
-    hall: { seconds: 2.2, exponent: 2, dry: 0.75, wet: 0.55 },
-};
-
-type RotationMode = 'off' | '8d' | '16d';
-
-// Импульс реверберации Dotify: затухающий белый шум без внешних файлов.
-function noiseImpulse(context: AudioContext, seconds: number, exponent: number): AudioBuffer {
-    const length = Math.floor(context.sampleRate * seconds);
-    const buffer = context.createBuffer(2, length, context.sampleRate);
-    for (let channel = 0; channel < buffer.numberOfChannels; channel += 1) {
-        const data = buffer.getChannelData(channel);
-        for (let index = 0; index < length; index += 1) {
-            data[index] = (Math.random() * 2 - 1) * Math.pow(1 - index / length, exponent);
-        }
-    }
-    return buffer;
-}
-
-function disconnectNode(node: AudioNode | null): void {
-    try {
-        node?.disconnect();
-    } catch {
-        // Узел уже отключён — повторное отключение не считается ошибкой.
-    }
-}
 
 // Переключение трека само прерывает предыдущий play(): Chromium отвечает
 // AbortError «The play() request was interrupted by a new load request».
@@ -127,14 +81,6 @@ export class AudioEngine {
     private context: AudioContext | null = null;
     private master: GainNode | null = null;
     private filters: BiquadFilterNode[] = [];
-    private rotationMode: RotationMode = 'off';
-    private spatialDimension = 0;
-    private spatialIntensity = 1;
-    private spatialSpeed = 1;
-    private spatialReverb: SpatialReverb = 'off';
-    private reverbBuffers = new Map<SpatialReverb, AudioBuffer>();
-    private rotationFrame: number | null = null;
-    private pannerAngle = 0;
     private rateFrame: number | null = null;
     private active = 0;
     private volume = 0.8;
@@ -146,6 +92,7 @@ export class AudioEngine {
     private loop = false;
     private next: PreloadEntry | null = null;
     private nextLoad: Promise<boolean> | null = null;
+    private playRequest = 0;
     private fading = false;
     private fadeTimer: number | null = null;
     private ticker: number | null = null;
@@ -166,7 +113,6 @@ export class AudioEngine {
         const deck: Deck = {
             audio,
             gain: null,
-            spatial: null,
             hls: null,
             track: null,
             ready: false,
@@ -189,7 +135,19 @@ export class AudioEngine {
         });
         audio.addEventListener('playing', () => {
             if (this.decks[this.active] === deck) {
-                this.callbacks.onState({ buffering: false });
+                this.callbacks.onState({ isPlaying: true, buffering: false });
+            }
+        });
+        audio.addEventListener('stalled', () => {
+            if (this.decks[this.active] === deck && !audio.paused) {
+                this.callbacks.onState({ isPlaying: true, buffering: true });
+            }
+        });
+        audio.addEventListener('error', () => {
+            if (this.decks[this.active] === deck && deck.ready && deck.track) {
+                this.callbacks.onState({ isPlaying: false, buffering: false });
+                const detail = audio.error?.message;
+                this.callbacks.onError(detail ? `Ошибка аудио: ${detail}` : 'Аудиопоток прервался');
             }
         });
         audio.addEventListener('ended', () => this.handleEnded(deck));
@@ -202,14 +160,12 @@ export class AudioEngine {
         }
         const context = new AudioContext({ latencyHint: 'playback' });
         this.context = context;
-        this.rotationMode = this.spatialMode();
         for (const deck of this.decks) {
             const source = context.createMediaElementSource(deck.audio);
             const gain = context.createGain();
             gain.gain.value = 0;
             source.connect(gain);
             deck.gain = gain;
-            deck.spatial = this.createSpatialNodes(context);
         }
         this.filters = EQ_FREQUENCIES.map((frequency) => {
             const filter = context.createBiquadFilter();
@@ -230,7 +186,7 @@ export class AudioEngine {
         this.master = master;
 
         for (const deck of this.decks) {
-            this.routeDeck(deck);
+            deck.gain?.connect(this.filters[0]!);
         }
         for (let index = 0; index < this.filters.length - 1; index += 1) {
             this.filters[index]!.connect(this.filters[index + 1]!);
@@ -239,158 +195,6 @@ export class AudioEngine {
         compressor.connect(master);
         master.connect(context.destination);
         this.applyEq();
-        this.applySpatial();
-    }
-
-    private spatialMode(): RotationMode {
-        if (this.spatialDimension <= 0) {
-            return 'off';
-        }
-        return this.spatialDimension < 12 ? '8d' : '16d';
-    }
-
-    private createSpatialNodes(context: AudioContext): SpatialNodes {
-        const dry = context.createGain();
-        dry.gain.value = 1;
-        const wet = context.createGain();
-        wet.gain.value = 0;
-        const convolver = context.createConvolver();
-        const panner = context.createStereoPanner();
-        const panner2 = context.createStereoPanner();
-        const lowPass = context.createBiquadFilter();
-        lowPass.type = 'lowpass';
-        lowPass.frequency.value = SPLIT_FREQUENCY;
-        const highPass = context.createBiquadFilter();
-        highPass.type = 'highpass';
-        highPass.frequency.value = SPLIT_FREQUENCY;
-        const sum = context.createGain();
-        return { dry, wet, convolver, panner, panner2, lowPass, highPass, sum };
-    }
-
-    // Цепочка Dotify: сухой и мокрый сигнал идут в StereoPanner,
-    // а 16D дополнительно делится на две полосы и разводится двумя паннерами.
-    private routeDeck(deck: Deck): void {
-        if (!deck.gain || !deck.spatial || !this.filters[0]) {
-            return;
-        }
-        const nodes = deck.spatial;
-        for (const node of [
-            deck.gain,
-            nodes.dry,
-            nodes.wet,
-            nodes.convolver,
-            nodes.panner,
-            nodes.panner2,
-            nodes.lowPass,
-            nodes.highPass,
-            nodes.sum,
-        ]) {
-            disconnectNode(node);
-        }
-        deck.gain.connect(nodes.dry);
-        deck.gain.connect(nodes.convolver);
-        nodes.convolver.connect(nodes.wet);
-        if (this.rotationMode === '16d') {
-            nodes.dry.connect(nodes.lowPass);
-            nodes.dry.connect(nodes.highPass);
-            nodes.wet.connect(nodes.lowPass);
-            nodes.wet.connect(nodes.highPass);
-            nodes.lowPass.connect(nodes.panner);
-            nodes.highPass.connect(nodes.panner2);
-            nodes.panner.connect(nodes.sum);
-            nodes.panner2.connect(nodes.sum);
-        } else {
-            nodes.dry.connect(nodes.panner);
-            nodes.wet.connect(nodes.panner);
-            nodes.panner.connect(nodes.sum);
-        }
-        nodes.sum.connect(this.filters[0]);
-    }
-
-    private reverbBuffer(mode: Exclude<SpatialReverb, 'off'>): AudioBuffer {
-        const cached = this.reverbBuffers.get(mode);
-        if (cached) {
-            return cached;
-        }
-        const spec = REVERB_SPECS[mode];
-        const buffer = noiseImpulse(this.context!, spec.seconds, spec.exponent);
-        this.reverbBuffers.set(mode, buffer);
-        return buffer;
-    }
-
-    private applySpatial(): void {
-        const nextMode = this.spatialMode();
-        const modeChanged = nextMode !== this.rotationMode;
-        this.rotationMode = nextMode;
-        if (!this.context) {
-            return;
-        }
-        // Dotify пересобирает цикл вращения при каждом изменении объёма.
-        if (this.rotationFrame !== null) {
-            window.cancelAnimationFrame(this.rotationFrame);
-            this.rotationFrame = null;
-        }
-        const spec = this.spatialReverb === 'off' ? null : REVERB_SPECS[this.spatialReverb];
-        const buffer =
-            this.spatialReverb === 'off' ? null : this.reverbBuffer(this.spatialReverb);
-        for (const deck of this.decks) {
-            const nodes = deck.spatial;
-            if (!nodes) {
-                continue;
-            }
-            if (modeChanged) {
-                this.routeDeck(deck);
-            }
-            if (nodes.convolver.buffer !== buffer) {
-                nodes.convolver.buffer = buffer;
-            }
-            nodes.dry.gain.value = spec?.dry ?? 1;
-            nodes.wet.gain.value = spec?.wet ?? 0;
-        }
-        if (nextMode === 'off') {
-            for (const deck of this.decks) {
-                const nodes = deck.spatial;
-                if (!nodes) {
-                    continue;
-                }
-                nodes.panner.pan.value = 0;
-                nodes.panner2.pan.value = 0;
-            }
-            return;
-        }
-        this.pannerAngle = 0;
-        this.startRotation();
-    }
-
-    private startRotation(): void {
-        const step = (): void => {
-            this.rotationFrame = null;
-            if (!this.context || this.spatialDimension <= 0 || this.disposed) {
-                return;
-            }
-            // Скорость облёта и глубина панорамы — формулы Dotify.
-            this.pannerAngle +=
-                (0.006 + (this.spatialDimension / 16) * 0.022) * this.spatialSpeed;
-            const intensity = this.spatialIntensity;
-            const pan = Math.sin(this.pannerAngle) * intensity;
-            const second = Math.sin(this.pannerAngle * 1.25 + Math.PI / 2) * intensity;
-            const room =
-                this.spatialReverb === 'hall' ? 0.7 : this.spatialReverb === 'room' ? 0.85 : 0.9;
-            const dry = room + 0.1 * Math.cos(this.pannerAngle) * intensity;
-            for (const deck of this.decks) {
-                const nodes = deck.spatial;
-                if (!nodes) {
-                    continue;
-                }
-                nodes.panner.pan.value = Math.max(-1, Math.min(1, pan));
-                if (this.rotationMode === '16d') {
-                    nodes.panner2.pan.value = Math.max(-1, Math.min(1, second));
-                }
-                nodes.dry.gain.value = dry;
-            }
-            this.rotationFrame = window.requestAnimationFrame(step);
-        };
-        this.rotationFrame = window.requestAnimationFrame(step);
     }
 
     private applyEq(): void {
@@ -408,9 +212,8 @@ export class AudioEngine {
     }
 
     private async loadInto(deck: Deck, track: Track): Promise<boolean> {
-        const loadId = ++deck.loadId;
         this.stopDeck(deck);
-        deck.loadId = loadId;
+        const loadId = deck.loadId;
         deck.track = track;
         deck.ready = false;
         let source: PlaybackSource;
@@ -418,7 +221,7 @@ export class AudioEngine {
             const response = await api.play(track);
             source = response.source;
         } catch (error) {
-            if (loadId === deck.loadId) {
+            if (loadId === deck.loadId && deck === this.activeDeck()) {
                 this.callbacks.onError(error instanceof Error ? error.message : String(error));
             }
             return false;
@@ -444,8 +247,9 @@ export class AudioEngine {
             return true;
         } catch (error) {
             if (loadId === deck.loadId) {
+                const active = deck === this.activeDeck();
                 this.stopDeck(deck);
-                this.callbacks.onError(error instanceof Error ? error.message : String(error));
+                if (active) this.callbacks.onError(error instanceof Error ? error.message : String(error));
             }
             return false;
         }
@@ -544,10 +348,12 @@ export class AudioEngine {
     }
 
     async play(track: Track): Promise<void> {
+        const requestId = ++this.playRequest;
         this.ensureGraph();
         if (this.context) {
             await this.context.resume();
         }
+        if (requestId !== this.playRequest || this.disposed) return;
         this.cancelCrossfade();
         this.next = null;
         this.nextLoad = null;
@@ -557,7 +363,7 @@ export class AudioEngine {
         const deck = this.decks[oldActive]!;
         this.active = oldActive;
         const loaded = await this.loadInto(deck, track);
-        if (!loaded || this.disposed) {
+        if (!loaded || this.disposed || requestId !== this.playRequest) {
             return;
         }
         this.callbacks.onState({
@@ -579,6 +385,7 @@ export class AudioEngine {
             );
             return;
         }
+        if (requestId !== this.playRequest || this.disposed) return;
         this.fade(deck, 0, 1, 0.18, 'in');
         this.callbacks.onState({
             isPlaying: true,
@@ -763,6 +570,7 @@ export class AudioEngine {
         const audio = deck.audio;
         if (!audio.paused) {
             this.callbacks.onState({
+                isPlaying: !audio.ended,
                 currentTime: audio.currentTime,
                 duration: Number.isFinite(audio.duration)
                     ? audio.duration
@@ -783,6 +591,7 @@ export class AudioEngine {
     }
 
     pause(): void {
+        this.playRequest += 1;
         const deck = this.activeDeck();
         if (this.fading) {
             this.cancelCrossfade();
@@ -797,7 +606,7 @@ export class AudioEngine {
             await this.context.resume();
         }
         const deck = this.activeDeck();
-        if (!deck.track) {
+        if (!deck.track || !deck.ready) {
             return;
         }
         try {
@@ -863,14 +672,6 @@ export class AudioEngine {
         this.rateFrame = window.requestAnimationFrame(animate);
     }
 
-    setSpatial(settings: SpatialSettings): void {
-        this.spatialDimension = Math.min(16, Math.max(0, Math.round(settings.dimension)));
-        this.spatialIntensity = Math.min(1, Math.max(0, settings.intensity));
-        this.spatialSpeed = Math.min(2, Math.max(0, settings.speed));
-        this.spatialReverb = settings.reverb;
-        this.applySpatial();
-    }
-
     setEq(enabled: boolean, bands: number[]): void {
         this.eqEnabled = enabled;
         this.eqBands = bands;
@@ -890,6 +691,7 @@ export class AudioEngine {
     }
 
     stop(): void {
+        this.playRequest += 1;
         this.cancelCrossfade();
         this.next = null;
         this.nextLoad = null;
@@ -904,10 +706,6 @@ export class AudioEngine {
             window.clearInterval(this.ticker);
             this.ticker = null;
         }
-        if (this.rotationFrame !== null) {
-            window.cancelAnimationFrame(this.rotationFrame);
-            this.rotationFrame = null;
-        }
         if (this.rateFrame !== null) {
             window.cancelAnimationFrame(this.rateFrame);
             this.rateFrame = null;
@@ -917,6 +715,5 @@ export class AudioEngine {
             void this.context.close();
             this.context = null;
         }
-        this.reverbBuffers.clear();
     }
 }

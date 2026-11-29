@@ -9,6 +9,7 @@ import {
 import { USER_AGENT } from './http';
 import type { MusicProvider, ResolvedStream } from './types';
 import { fetchThroughTunnel, getTunnelProxyUrl } from '../youtube-tunnel';
+import { isYoutubeStreamPlayable } from './youtube-probe';
 
 export { detectYtDlp } from '../tools';
 
@@ -42,7 +43,8 @@ interface InnerTubeVideoRenderer {
     thumbnail?: { thumbnails?: Array<{ url?: string; width?: number; height?: number }> };
 }
 
-async function runYtDlp(args: string[], timeoutMs: number): Promise<string> {
+async function runYtDlp(args: string[], timeoutMs: number, options: { direct?: boolean; signal?: AbortSignal } = {}): Promise<string> {
+    if (options.signal?.aborted) throw new Error('YouTube не ответил вовремя');
     const tool = await resolveYtDlp();
     if (!tool) {
         throw new Error(
@@ -51,8 +53,9 @@ async function runYtDlp(args: string[], timeoutMs: number): Promise<string> {
     }
     // Если сеть блокирует YouTube по SNI, yt-dlp тоже должен идти через
     // локальный туннель — иначе он упирается в тот же таймаут.
-    const proxyUrl = await getTunnelProxyUrl();
-    const proxyArgs = proxyUrl ? ['--proxy', proxyUrl] : [];
+    const proxyUrl = options.direct ? null : await getTunnelProxyUrl();
+    if (options.signal?.aborted) throw new Error('YouTube не ответил вовремя');
+    const proxyArgs = options.direct ? ['--proxy', ''] : proxyUrl ? ['--proxy', proxyUrl] : [];
     return new Promise((resolve, reject) => {
         const child = spawn(
             tool.command,
@@ -65,13 +68,17 @@ async function runYtDlp(args: string[], timeoutMs: number): Promise<string> {
         let stdout = '';
         let stderr = '';
         let settled = false;
-        const timeout = setTimeout(() => {
-            if (!settled) {
-                settled = true;
-                child.kill('SIGKILL');
-                reject(new Error('yt-dlp не ответил вовремя'));
-            }
-        }, timeoutMs);
+        const abort = (): void => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
+            options.signal?.removeEventListener('abort', abort);
+            child.kill('SIGKILL');
+            reject(new Error('yt-dlp не ответил вовремя'));
+        };
+        const timeout = setTimeout(abort, timeoutMs);
+        options.signal?.addEventListener('abort', abort, { once: true });
+        if (options.signal?.aborted) abort();
 
         child.stdout.setEncoding('utf8');
         child.stderr.setEncoding('utf8');
@@ -88,6 +95,7 @@ async function runYtDlp(args: string[], timeoutMs: number): Promise<string> {
             if (settled) return;
             settled = true;
             clearTimeout(timeout);
+            options.signal?.removeEventListener('abort', abort);
             reject(
                 error.message.includes('ENOENT')
                     ? new Error('yt-dlp не найден')
@@ -98,6 +106,7 @@ async function runYtDlp(args: string[], timeoutMs: number): Promise<string> {
             if (settled) return;
             settled = true;
             clearTimeout(timeout);
+            options.signal?.removeEventListener('abort', abort);
             if (code === 0) {
                 resolve(stdout);
             } else {
@@ -261,7 +270,7 @@ function collectVideoRenderers(payload: unknown, limit: number): InnerTubeVideoR
  * Поиск через InnerTube (тот же API, что у music.youtube.com).
  * Отвечает за ~0,5–1 с вместо 5–10 с у yt-dlp и не требует VPN.
  */
-async function innertubeSearch(query: string, limit: number): Promise<Track[]> {
+async function innertubeSearch(query: string, limit: number, signal?: AbortSignal): Promise<Track[]> {
     const response = await fetchThroughTunnel(
         `https://www.youtube.com/youtubei/v1/search?key=${INNERTUBE_KEY}&prettyPrint=false`,
         {
@@ -276,7 +285,7 @@ async function innertubeSearch(query: string, limit: number): Promise<Track[]> {
                 'X-YouTube-Client-Version': INNERTUBE_CLIENT.clientVersion,
             },
             body: JSON.stringify({ context: { client: INNERTUBE_CLIENT }, query }),
-            signal: AbortSignal.timeout(8000),
+            signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(8000)]) : AbortSignal.timeout(8000),
         },
     );
     if (!response.ok) {
@@ -305,7 +314,7 @@ async function innertubeSearch(query: string, limit: number): Promise<Track[]> {
     return tracks;
 }
 
-async function searchWithYtDlp(query: string, limit: number): Promise<Track[]> {
+async function searchWithYtDlp(query: string, limit: number, signal?: AbortSignal): Promise<Track[]> {
     const stdout = await runYtDlp(
         [
             `ytsearch${Math.max(1, Math.min(limit, 25))}:${query}`,
@@ -317,6 +326,7 @@ async function searchWithYtDlp(query: string, limit: number): Promise<Track[]> {
             '15',
         ],
         45000,
+        { signal },
     );
     const tracks: Track[] = [];
     for (const line of stdout.split('\n')) {
@@ -349,7 +359,7 @@ function rememberSearch(key: string, tracks: Track[]): void {
     searchCache.set(key, { tracks, expiresAt: Date.now() + SEARCH_TTL_MS });
 }
 
-async function search(query: string, limit: number): Promise<Track[]> {
+async function search(query: string, limit: number, signal?: AbortSignal): Promise<Track[]> {
     const key = `${query.trim().toLowerCase()}:${limit}`;
     const cached = searchCache.get(key);
     if (cached && cached.expiresAt > Date.now()) {
@@ -359,7 +369,7 @@ async function search(query: string, limit: number): Promise<Track[]> {
     let tracks: Track[] = [];
     const startedAt = Date.now();
     try {
-        tracks = await innertubeSearch(query, limit);
+        tracks = await innertubeSearch(query, limit, signal);
     } catch (error) {
         if (process.env.LUMEN_DEBUG) {
             console.warn('[youtube] InnerTube search failed:', error);
@@ -374,7 +384,7 @@ async function search(query: string, limit: number): Promise<Track[]> {
 
     if (tracks.length === 0) {
         const fallbackStartedAt = Date.now();
-        tracks = await searchWithYtDlp(query, limit);
+        tracks = await searchWithYtDlp(query, limit, signal);
         if (process.env.LUMEN_DEBUG) {
             console.log(
                 `[youtube] yt-dlp search: ${tracks.length} tracks за ${Date.now() - fallbackStartedAt} мс`,
@@ -388,11 +398,57 @@ async function search(query: string, limit: number): Promise<Track[]> {
 
 // Разные клиенты YouTube отдают разные ссылки: одна может работать,
 // другая — отвечать 403/503 или отдавать данные по несколько байт в секунду.
-// `default` — самый быстрый рабочий вариант, дальше идут запасные.
-const AUDIO_CLIENTS = ['default', 'tv_embedded', 'android_vr'] as const;
-const YTDLP_STREAM_TIMEOUT_MS = 10000;
-const STREAM_PROBE_TIMEOUT_MS = 3500;
-const STREAM_PROBE_BYTES = 4 * 1024;
+// Быстрый запрос iOS проверяем до запуска внешней утилиты.
+const RESOLUTION_BUDGET_MS = 60_000;
+const YTDLP_STREAM_TIMEOUT_MS = 32_000;
+const PLAYER_API_KEY = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
+const IOS_PLAYER_CLIENT = {
+    clientName: 'IOS',
+    clientVersion: '20.10.4',
+    deviceMake: 'Apple',
+    deviceModel: 'iPhone16,2',
+    osName: 'iPhone',
+    osVersion: '18.3.2.22D82',
+    hl: 'en',
+    gl: 'US',
+};
+
+interface PlayerAudioFormat {
+    url?: string;
+    mimeType?: string;
+    bitrate?: number;
+}
+
+async function resolveIosAudioUrl(videoId: string, signal: AbortSignal): Promise<string | null> {
+    const response = await fetchThroughTunnel(
+        `https://www.youtube.com/youtubei/v1/player?key=${PLAYER_API_KEY}&prettyPrint=false`,
+        {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'User-Agent': USER_AGENT,
+                'X-YouTube-Client-Name': '5',
+                'X-YouTube-Client-Version': IOS_PLAYER_CLIENT.clientVersion,
+                Origin: 'https://www.youtube.com',
+            },
+            body: JSON.stringify({ context: { client: IOS_PLAYER_CLIENT }, videoId }),
+            signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
+        },
+    );
+    if (!response.ok) return null;
+    const payload = (await response.json()) as {
+        playabilityStatus?: { status?: string };
+        streamingData?: { adaptiveFormats?: PlayerAudioFormat[]; formats?: PlayerAudioFormat[] };
+    };
+    if (payload.playabilityStatus?.status !== 'OK') return null;
+    const formats = [
+        ...(payload.streamingData?.adaptiveFormats ?? []),
+        ...(payload.streamingData?.formats ?? []),
+    ];
+    return formats
+        .filter((format) => format.url?.startsWith('http') && format.mimeType?.startsWith('audio/'))
+        .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))[0]?.url ?? null;
+}
 const STREAM_URL_TTL_MS = 20 * 60 * 1000;
 const streamUrlCache = new Map<string, { url: string; expiresAt: number }>();
 const streamUrlRequests = new Map<string, Promise<string>>();
@@ -405,19 +461,33 @@ function rememberStreamUrl(videoId: string, url: string): void {
     streamUrlCache.set(videoId, { url, expiresAt: Date.now() + STREAM_URL_TTL_MS });
 }
 
-async function resolveAudioUrl(videoId: string): Promise<string> {
+async function resolveAudioUrl(videoId: string, signal: AbortSignal): Promise<string> {
     const cached = streamUrlCache.get(videoId);
     if (cached && cached.expiresAt > Date.now()) {
         return cached.url;
     }
     const inflight = streamUrlRequests.get(videoId);
     if (inflight) {
-        return inflight;
+        return new Promise((resolve, reject) => {
+            const abort = (): void => reject(new Error('YouTube не ответил вовремя'));
+            if (signal.aborted) return abort();
+            signal.addEventListener('abort', abort, { once: true });
+            inflight.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+        });
     }
-
     const request = (async () => {
-        let lastError = 'yt-dlp не вернул ссылку на аудио';
-        for (const client of AUDIO_CLIENTS) {
+        let lastError = 'YouTube не вернул ссылку на аудио';
+        try {
+            const iosUrl = await resolveIosAudioUrl(videoId, signal);
+            if (iosUrl && (await isYoutubeStreamPlayable(iosUrl, signal))) {
+                rememberStreamUrl(videoId, iosUrl);
+                return iosUrl;
+            }
+        } catch (error) {
+            lastError = error instanceof Error ? error.message : String(error);
+        }
+        for (const client of ['direct', 'tunnel'] as const) {
+            if (signal.aborted) break;
             const attemptStarted = Date.now();
             try {
                 const args = [
@@ -430,10 +500,7 @@ async function resolveAudioUrl(videoId: string): Promise<string> {
                     '-g',
                     `https://www.youtube.com/watch?v=${videoId}`,
                 ];
-                if (client !== 'default') {
-                    args.push('--extractor-args', `youtube:player_client=${client}`);
-                }
-                const stdout = await runYtDlp(args, YTDLP_STREAM_TIMEOUT_MS);
+                const stdout = await runYtDlp(args, client === 'direct' ? YTDLP_STREAM_TIMEOUT_MS : 12_000, { direct: client === 'direct', signal });
                 const url = stdout
                     .split('\n')
                     .map((line) => line.trim())
@@ -441,7 +508,7 @@ async function resolveAudioUrl(videoId: string): Promise<string> {
                 if (!url) {
                     continue;
                 }
-                if (await isPlayable(url)) {
+                if (await isYoutubeStreamPlayable(url, signal)) {
                     rememberStreamUrl(videoId, url);
                     if (process.env.LUMEN_DEBUG) {
                         console.log(
@@ -462,7 +529,6 @@ async function resolveAudioUrl(videoId: string): Promise<string> {
         }
         throw new Error(lastError);
     })();
-
     streamUrlRequests.set(videoId, request);
     try {
         return await request;
@@ -471,56 +537,18 @@ async function resolveAudioUrl(videoId: string): Promise<string> {
     }
 }
 
-// Проверяем не только код ответа: «битая» ссылка может ответить 206,
-// а потом отдавать по паре килобайт в секунду. Читаем начало потока.
-async function isPlayable(url: string): Promise<boolean> {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), STREAM_PROBE_TIMEOUT_MS);
-    try {
-        const response = await fetchThroughTunnel(url, {
-            headers: {
-                'User-Agent': USER_AGENT,
-                Accept: '*/*',
-                Range: `bytes=0-${STREAM_PROBE_BYTES * 4 - 1}`,
-            },
-            redirect: 'follow',
-            signal: controller.signal,
-        });
-        if (!response.ok || !response.body) {
-            return false;
-        }
-        const reader = response.body.getReader();
-        let received = 0;
-        try {
-            for (;;) {
-                const { done, value } = await reader.read();
-                if (done) break;
-                received += value?.byteLength ?? 0;
-                if (received >= STREAM_PROBE_BYTES) break;
-            }
-        } finally {
-            await reader.cancel().catch(() => undefined);
-        }
-        return received >= STREAM_PROBE_BYTES;
-    } catch {
-        return false;
-    } finally {
-        clearTimeout(timer);
-    }
-}
-
-async function resolveCandidate(candidate: Track): Promise<ResolvedStream> {
-    const url = await resolveAudioUrl(candidate.id);
+async function resolveCandidate(candidate: Track, signal: AbortSignal): Promise<ResolvedStream> {
+    const url = await resolveAudioUrl(candidate.id, signal);
     return { kind: 'file', url, quality: 'Opus' };
 }
 
 async function resolve(track: Track): Promise<ResolvedStream> {
+    const signal = AbortSignal.timeout(RESOLUTION_BUDGET_MS);
     try {
-        return await resolveCandidate(track);
-    } catch {
-        // Видео могли удалить, ограничить по региону или оно не отдаёт звук —
-        // ищем другую загрузку той же песни и проверяем её поток.
-        return resolveByQueryStream(track.artist, track.title, track.durationMs);
+        return await resolveCandidate(track, signal);
+    } catch (error) {
+        if (signal.aborted) throw error;
+        return resolveByQueryStream(track.artist, track.title, track.durationMs, signal);
     }
 }
 
@@ -580,9 +608,10 @@ export async function resolveByQueryStream(
     artist: string,
     title: string,
     durationMs: number,
+    signal: AbortSignal = AbortSignal.timeout(RESOLUTION_BUDGET_MS),
 ): Promise<ResolvedStream> {
     const query = `${artist} ${title}`.trim();
-    const candidates = await search(query, 8);
+    const candidates = await search(query, 8, signal);
     if (candidates.length === 0) {
         throw new Error('YouTube Music не нашёл этот трек');
     }
@@ -598,8 +627,9 @@ export async function resolveByQueryStream(
 
     let lastError: unknown = null;
     for (const candidate of ordered.slice(0, 4)) {
+        if (signal.aborted) break;
         try {
-            return await resolveCandidate(candidate);
+            return await resolveCandidate(candidate, signal);
         } catch (error) {
             lastError = error;
         }
@@ -607,6 +637,12 @@ export async function resolveByQueryStream(
     throw lastError instanceof Error
         ? lastError
         : new Error('YouTube Music не отдал поток');
+}
+
+export function invalidateYoutubeStream(url: string): void {
+    for (const [videoId, entry] of streamUrlCache) {
+        if (entry.url === url) streamUrlCache.delete(videoId);
+    }
 }
 
 export const youtubeProvider: MusicProvider & {

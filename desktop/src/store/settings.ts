@@ -28,6 +28,10 @@ interface SettingsState {
 
 let saveTimer: number | null = null;
 let pending: Partial<Settings> = {};
+let saveQueue: Promise<void> = Promise.resolve();
+let generation = 0;
+let revision = 0;
+let loadingPatch: Partial<Settings> | null = null;
 
 function clearSaveTimer(): void {
     if (saveTimer !== null) {
@@ -47,11 +51,19 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     savedAt: null,
 
     load: async () => {
+        const loadGeneration = generation;
+        loadingPatch = { ...pending };
         set({ status: 'loading', error: null });
         try {
+            await saveQueue;
+            if (generation !== loadGeneration) return;
             const { settings } = await api.settings();
-            set({ settings });
+            if (generation !== loadGeneration) return;
+            set({ settings: { ...settings, ...loadingPatch } });
+            loadingPatch = null;
         } catch (error) {
+            if (generation !== loadGeneration) return;
+            loadingPatch = null;
             set({
                 status: 'ready',
                 error: error instanceof Error ? error.message : 'Не удалось загрузить настройки',
@@ -63,8 +75,10 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
                 api.services(),
                 api.credentials(),
             ]);
+            if (generation !== loadGeneration) return;
             set({ services: status, credentials, status: 'ready' });
         } catch (error) {
+            if (generation !== loadGeneration) return;
             set({
                 status: 'ready',
                 error: error instanceof Error ? error.message : 'Не удалось проверить сервисы',
@@ -76,6 +90,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
         const settings = { ...get().settings, ...patch };
         set({ settings, savedAt: null });
         pending = { ...pending, ...patch };
+        if (loadingPatch) loadingPatch = { ...loadingPatch, ...patch };
+        revision += 1;
         if (saveTimer !== null) {
             window.clearTimeout(saveTimer);
         }
@@ -83,15 +99,23 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
             const payload = pending;
             pending = {};
             saveTimer = null;
-            void api
-                .saveSettings(payload)
-                .then(() => set({ savedAt: Date.now() }))
-                .catch((error: unknown) => {
+            const saveGeneration = generation;
+            const saveRevision = revision;
+            saveQueue = saveQueue.then(async () => {
+                if (saveGeneration !== generation) return;
+                try {
+                    await api.saveSettings(payload);
+                    if (saveGeneration === generation && saveRevision === revision) {
+                        set({ savedAt: Date.now() });
+                    }
+                } catch (error) {
+                    if (saveGeneration !== generation) return;
                     set({
                         error:
                             error instanceof Error ? error.message : 'Не удалось сохранить настройки',
                     });
-                });
+                }
+            });
         }, 350);
     },
 
@@ -128,6 +152,8 @@ export const useSettingsStore = create<SettingsState>()((set, get) => ({
     dismissError: () => set({ error: null }),
 
     reset: () => {
+        generation += 1;
+        loadingPatch = null;
         clearSaveTimer();
         set({
             settings: { ...DEFAULT_SETTINGS, eqBands: [...DEFAULT_SETTINGS.eqBands] },

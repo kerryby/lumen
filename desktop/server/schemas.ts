@@ -26,7 +26,9 @@ export const loginSchema = z.object({
 });
 
 export const settingsSchema = z.object({
-    theme: z.enum(['graphite', 'day', 'paper', 'auto']),
+    theme: z.enum(['graphite', 'day', 'paper', 'auto', 'custom']),
+    customColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+    appearance: z.enum(['normal', 'liquid', 'translucent', 'blur']),
     crossfadeEnabled: z.boolean(),
     crossfadeSec: z.number().min(0).max(20),
     eqEnabled: z.boolean(),

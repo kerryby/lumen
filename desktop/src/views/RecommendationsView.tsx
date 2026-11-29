@@ -1,9 +1,11 @@
 import { useEffect, useRef } from 'react';
 import type { Track } from '../../shared/types';
+import { filterTracks, type FamiliarityFilter, type LanguageFilter } from '../lib/track-filters';
 import { EmptyState } from '../components/EmptyState';
 import { Icon } from '../components/Icon';
 import { SkeletonCards } from '../components/Skeleton';
 import { TrackCard } from '../components/TrackCard';
+import { useLibraryStore } from '../store/library';
 
 interface RecommendationsViewProps {
     tracks: Track[];
@@ -12,9 +14,14 @@ interface RecommendationsViewProps {
     loadingMore: boolean;
     hasMore: boolean;
     error: string | null;
+    moreError?: string | null;
     onRefresh: () => void;
     onLoadMore: () => void;
     onNavigateSearch: () => void;
+    language: LanguageFilter;
+    familiarity: FamiliarityFilter;
+    onLanguageChange: (value: LanguageFilter) => void;
+    onFamiliarityChange: (value: FamiliarityFilter) => void;
 }
 
 export function RecommendationsView({
@@ -24,10 +31,17 @@ export function RecommendationsView({
     loadingMore,
     hasMore,
     error,
+    moreError,
     onRefresh,
     onLoadMore,
     onNavigateSearch,
+    language,
+    familiarity,
+    onLanguageChange,
+    onFamiliarityChange,
 }: RecommendationsViewProps) {
+    const library = useLibraryStore((state) => state.tracks);
+    const visibleTracks = filterTracks(tracks, language, familiarity, new Set(library.map((track) => track.key)));
     const sentinel = useRef<HTMLDivElement>(null);
     const loadMoreRef = useRef(onLoadMore);
 
@@ -36,7 +50,7 @@ export function RecommendationsView({
     }, [onLoadMore]);
 
     useEffect(() => {
-        if (!hasMore || loading || loadingMore) {
+        if (!hasMore || loading || loadingMore || moreError) {
             return undefined;
         }
         const node = sentinel.current;
@@ -53,7 +67,7 @@ export function RecommendationsView({
         );
         observer.observe(node);
         return () => observer.disconnect();
-    }, [hasMore, loading, loadingMore, tracks.length]);
+    }, [hasMore, loading, loadingMore, moreError, tracks.length]);
 
     return (
         <div className="view recommendations-view">
@@ -79,6 +93,25 @@ export function RecommendationsView({
                 </div>
             </header>
 
+            <p className="settings-note">Язык определяется приблизительно по названию, знакомые — по библиотеке.</p>
+            <div className="track-filters">
+                <label>Язык
+                    <select value={language} onChange={(event) => onLanguageChange(event.target.value as LanguageFilter)}>
+                        <option value="all">Любой</option>
+                        <option value="ru">Русский</option>
+                        <option value="en">Английский</option>
+                        <option value="instrumental">Без слов</option>
+                    </select>
+                </label>
+                <label>Узнаваемость
+                    <select value={familiarity} onChange={(event) => onFamiliarityChange(event.target.value as FamiliarityFilter)}>
+                        <option value="all">Любая</option>
+                        <option value="familiar">Знакомые</option>
+                        <option value="unknown">Незнакомые</option>
+                    </select>
+                </label>
+            </div>
+
             {error ? (
                 <div className="inline-error" role="alert">
                     <Icon name="close" size={16} />
@@ -100,7 +133,11 @@ export function RecommendationsView({
                 </div>
             ) : null}
 
-            {!loading && !error && tracks.length === 0 ? (
+            {!loading && !error && tracks.length > 0 && visibleTracks.length === 0 ? (
+                <p>Нет треков по выбранным фильтрам. Измените фильтры или загрузите ещё.</p>
+            ) : null}
+
+            {!loading && !error && tracks.length === 0 && !hasMore ? (
                 <EmptyState
                     icon="sparkles"
                     title="Пока нечего рекомендовать"
@@ -109,22 +146,23 @@ export function RecommendationsView({
                 />
             ) : null}
 
-            {tracks.length > 0 ? (
+            {tracks.length > 0 || hasMore || loadingMore ? (
                 <>
                     <div className="card-grid">
-                        {tracks.map((track) => (
-                            <TrackCard key={track.key} track={track} queue={tracks} />
+                        {visibleTracks.map((track) => (
+                            <TrackCard key={track.key} track={track} queue={visibleTracks} />
                         ))}
                     </div>
                     <div className="recommendation-sentinel" ref={sentinel}>
                         {loadingMore ? <SkeletonCards count={4} /> : null}
+                        {moreError ? <p role="alert">Не удалось загрузить ещё: {moreError}</p> : null}
                         {!loadingMore && hasMore ? (
                             <button
                                 type="button"
                                 className="button button-ghost button-small"
                                 onClick={onLoadMore}
                             >
-                                Показать ещё
+                                {moreError ? 'Повторить загрузку' : 'Показать ещё'}
                             </button>
                         ) : null}
                         {!hasMore && !loadingMore ? (

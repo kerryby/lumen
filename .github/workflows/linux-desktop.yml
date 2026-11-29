@@ -1,0 +1,53 @@
+name: Linux desktop
+
+on:
+  push:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/linux-desktop.yml'
+  pull_request:
+    paths:
+      - 'desktop/**'
+      - '.github/workflows/linux-desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: yarn
+          cache-dependency-path: desktop/yarn.lock
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile --non-interactive
+      - name: Check types
+        run: yarn typecheck
+      - name: Run local tests
+        shell: bash
+        run: |
+          mapfile -d '' tests < <(find server src tests -type f -name '*.test.ts' -print0 2>/dev/null || true)
+          if ((${#tests[@]})); then
+            node --import tsx --test "${tests[@]}"
+          else
+            echo 'No local test files found.'
+          fi
+      - name: Build desktop
+        run: yarn build
+      - name: Package Linux AppImage
+        run: yarn electron-builder --linux AppImage --x64 --publish never
+      - name: Upload Linux artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumen-linux-x64
+          path: desktop/release/*.AppImage
+          if-no-files-found: error

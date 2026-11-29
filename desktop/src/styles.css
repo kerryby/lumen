@@ -52,16 +52,83 @@
     --text-soft: #554a37;
     --muted: #73664f;
     --faint: #968a72;
-    --line: rgba(60, 46, 26, 0.16);
-    --line-strong: rgba(60, 46, 26, 0.28);
+    --line: rgba(60, 46, 26, 0.2);
+    --line-strong: rgba(60, 46, 26, 0.32);
     --on-accent: #fbf5e7;
-    --surface: rgba(255, 251, 240, 0.5);
-    --surface-2: rgba(120, 95, 55, 0.08);
-    --hover: rgba(90, 70, 40, 0.07);
-    --panel: #f6efdd;
-    --panel-soft: #fbf6e9;
-    --glass: rgba(246, 239, 221, 0.92);
-    --shadow: 0 16px 40px rgba(70, 52, 25, 0.14);
+    --surface: rgba(255, 251, 240, 0.38);
+    --surface-2: rgba(120, 95, 55, 0.12);
+    --hover: rgba(90, 70, 40, 0.1);
+    --panel: #e9dfc9;
+    --panel-soft: #f1e8d5;
+    --glass: rgba(233, 223, 201, 0.94);
+    --shadow: 0 16px 40px rgba(70, 52, 25, 0.18);
+}
+
+.custom-color-picker {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 16px;
+    color: var(--text-soft);
+}
+
+.custom-color-picker input {
+    width: 46px;
+    height: 32px;
+    padding: 2px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--surface);
+    cursor: pointer;
+}
+
+:root[data-appearance='liquid'] .sidebar,
+:root[data-appearance='liquid'] .playerbar,
+:root[data-appearance='liquid'] .panel,
+:root[data-appearance='translucent'] .sidebar,
+:root[data-appearance='translucent'] .playerbar,
+:root[data-appearance='translucent'] .panel,
+:root[data-appearance='blur'] .sidebar,
+:root[data-appearance='blur'] .playerbar,
+:root[data-appearance='blur'] .panel {
+    background: color-mix(in srgb, var(--bg-1) 72%, transparent);
+}
+
+:root[data-appearance='liquid'] .sidebar,
+:root[data-appearance='liquid'] .playerbar,
+:root[data-appearance='liquid'] .panel {
+    backdrop-filter: blur(24px) saturate(1.45);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), var(--shadow);
+}
+
+:root[data-appearance='blur'] .sidebar,
+:root[data-appearance='blur'] .playerbar,
+:root[data-appearance='blur'] .panel {
+    backdrop-filter: blur(18px);
+}
+
+.track-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin: 0 0 20px;
+}
+
+.track-filters label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 12px;
+}
+
+.track-filters select {
+    padding: 7px 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    color: var(--text);
+    background: var(--panel);
+    font: inherit;
 }
 
 * {

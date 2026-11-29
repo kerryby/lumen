@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { SpatialReverb } from '../../shared/types';
 import { useSettingsStore } from '../store/settings';
 import { Icon } from './Icon';
 
@@ -8,16 +7,6 @@ const MIN_SPEED = 0.25;
 const MAX_SPEED = 2;
 const SPEED_STEP = 0.05;
 const SPEED_PRESETS = [0.75, 1, 1.25];
-
-const MIN_DIMENSION = 0;
-const MAX_DIMENSION = 16;
-
-const REVERB_OPTIONS: Array<{ id: SpatialReverb; label: string; hint: string }> = [
-    { id: 'off', label: 'Выкл', hint: 'без комнаты' },
-    { id: 'headphones', label: 'Наушники', hint: 'лёгкий отклик' },
-    { id: 'room', label: 'Колонки', hint: 'небольшая комната' },
-    { id: 'hall', label: 'Зал', hint: 'большое пространство' },
-];
 
 function seekStyle(value: number, min: number, max: number): CSSProperties {
     const percent = max > min ? ((value - min) / (max - min)) * 100 : 0;
@@ -29,10 +18,6 @@ export function formatPlaybackRate(rate: number): string {
     return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(2).replace(/0$/, '')}×`;
 }
 
-function formatDimension(value: number): string {
-    return value > 0 ? `${value}D` : 'Выкл';
-}
-
 export function PlaybackPanel({ onClose }: { onClose: () => void }) {
     const settings = useSettingsStore((state) => state.settings);
     const update = useSettingsStore((state) => state.update);
@@ -42,7 +27,6 @@ export function PlaybackPanel({ onClose }: { onClose: () => void }) {
         setDraftRate(settings.playbackRate);
     }, [settings.playbackRate]);
 
-    const rotationEnabled = settings.spatialDimension > 0;
     const speedDirty = Math.abs(draftRate - settings.playbackRate) > 0.001;
 
     return (
@@ -119,110 +103,6 @@ export function PlaybackPanel({ onClose }: { onClose: () => void }) {
                     </div>
                 </div>
 
-                <div className="playback-row">
-                    <div className="playback-head">
-                        <span className="setting-label">3D-звук</span>
-                        <span className="playback-value">
-                            {formatDimension(settings.spatialDimension)}
-                        </span>
-                    </div>
-                    <div className="playback-subrow">
-                        <div className="playback-subhead">
-                            <span>Пространство</span>
-                            <span className="playback-subvalue">
-                                {formatDimension(settings.spatialDimension)}
-                            </span>
-                        </div>
-                        <input
-                            type="range"
-                            className="range"
-                            min={MIN_DIMENSION}
-                            max={MAX_DIMENSION}
-                            step={1}
-                            value={settings.spatialDimension}
-                            style={seekStyle(
-                                settings.spatialDimension,
-                                MIN_DIMENSION,
-                                MAX_DIMENSION,
-                            )}
-                            aria-label="Пространство 3D-звука"
-                            onChange={(event) =>
-                                update({ spatialDimension: Number(event.target.value) })
-                            }
-                        />
-                        <div className="playback-scale">
-                            <span>Выкл</span>
-                            <span>16D</span>
-                        </div>
-                    </div>
-                    <div className="playback-subrow">
-                        <div className="playback-subhead">
-                            <span>Интенсивность</span>
-                            <span className="playback-subvalue">
-                                {Math.round(settings.spatialIntensity * 100)}%
-                            </span>
-                        </div>
-                        <input
-                            type="range"
-                            className="range"
-                            min={0}
-                            max={1}
-                            step={0.05}
-                            value={settings.spatialIntensity}
-                            disabled={!rotationEnabled}
-                            style={seekStyle(settings.spatialIntensity, 0, 1)}
-                            aria-label="Интенсивность вращения"
-                            onChange={(event) =>
-                                update({ spatialIntensity: Number(event.target.value) })
-                            }
-                        />
-                    </div>
-                    <div className="playback-subrow">
-                        <div className="playback-subhead">
-                            <span>Скорость вращения</span>
-                            <span className="playback-subvalue">
-                                {settings.spatialSpeed.toFixed(1)}×
-                            </span>
-                        </div>
-                        <input
-                            type="range"
-                            className="range"
-                            min={0}
-                            max={2}
-                            step={0.1}
-                            value={settings.spatialSpeed}
-                            disabled={!rotationEnabled}
-                            style={seekStyle(settings.spatialSpeed, 0, 2)}
-                            aria-label="Скорость вращения 3D-звука"
-                            onChange={(event) =>
-                                update({ spatialSpeed: Number(event.target.value) })
-                            }
-                        />
-                    </div>
-                    <div className="playback-subrow">
-                        <div className="playback-subhead">
-                            <span>Объем</span>
-                            <span className="playback-subvalue">
-                                {REVERB_OPTIONS.find((option) => option.id === settings.spatialReverb)
-                                    ?.label ?? 'Выкл'}
-                            </span>
-                        </div>
-                        <div className="spatial-grid">
-                            {REVERB_OPTIONS.map((option) => (
-                                <button
-                                    key={option.id}
-                                    type="button"
-                                    className={`spatial-option ${settings.spatialReverb === option.id ? 'is-active' : ''}`}
-                                    onClick={() => update({ spatialReverb: option.id })}
-                                >
-                                    <span className="spatial-option-label">{option.label}</span>
-                                    <span className="spatial-option-hint">{option.hint}</span>
-                                </button>
-                            ))}
-                        </div>
-                    </div>
-                </div>
-
                 <footer className="panel-footer">
                     <button
                         type="button"
@@ -230,16 +110,12 @@ export function PlaybackPanel({ onClose }: { onClose: () => void }) {
                         onClick={() =>
                             update({
                                 playbackRate: 1,
-                                spatialDimension: 0,
-                                spatialIntensity: 1,
-                                spatialSpeed: 1,
-                                spatialReverb: 'off',
                             })
                         }
                     >
                         Сбросить
                     </button>
-                    <span className="panel-note">Действует на все треки подряд</span>
+                    <span className="panel-note">Скорость действует на все треки подряд</span>
                 </footer>
             </section>
         </>

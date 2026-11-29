@@ -109,10 +109,10 @@ function findExecutable(name: string): string | null {
     return null;
 }
 
-async function probe(command: string, prefixArgs: string[], versionArgs: string[]): Promise<string | null> {
+async function probe(command: string, prefixArgs: string[], versionArgs: string[], timeoutMs: number): Promise<string | null> {
     try {
         const { stdout } = await execFileAsync(command, [...prefixArgs, ...versionArgs], {
-            timeout: 15_000,
+            timeout: timeoutMs,
             windowsHide: true,
             env: environment(),
             maxBuffer: 4 * 1024 * 1024,
@@ -151,8 +151,11 @@ function ytDlpCandidates(): Array<{ command: string; prefixArgs: string[] }> {
 async function resolveYtDlpInfo(): Promise<ExternalTool | null> {
     if (!ytDlpInfo) {
         ytDlpInfo = (async () => {
+            const deadline = Date.now() + 20_000;
             for (const candidate of ytDlpCandidates()) {
-                const version = await probe(candidate.command, candidate.prefixArgs, ['--version']);
+                const remaining = deadline - Date.now();
+                if (remaining <= 0) break;
+                const version = await probe(candidate.command, candidate.prefixArgs, ['--version'], remaining);
                 if (version) {
                     return {
                         ...candidate,

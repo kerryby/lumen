@@ -63,7 +63,6 @@ export function TopBar({
             return;
         }
         if (providers.includes(id)) {
-            if (providers.length === 1) return;
             onProvidersChange(providers.filter((provider) => provider !== id));
         } else {
             onProvidersChange([...providers, id]);
@@ -118,7 +117,8 @@ export function TopBar({
                             type="button"
                             className={`provider-chip provider-${id} ${active ? 'is-active' : ''}`}
                             disabled={!enabled}
-                            title={enabled ? detail ?? 'Включить источник' : detail ?? 'Источник не настроен'}
+                            title={enabled ? (active ? 'Выключить источник' : 'Включить источник') : detail ?? 'Источник не настроен'}
+                            aria-pressed={active}
                             onClick={() => toggleProvider(id)}
                         >
                             <span className="provider-dot" />

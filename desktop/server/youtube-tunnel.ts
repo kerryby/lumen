@@ -59,6 +59,8 @@ function fragmentClientHello(chunk: Buffer): Buffer[] {
     return parts;
 }
 
+const TUNNEL_CONNECT_TIMEOUT_MS = 10000;
+
 class TunnelAgent extends https.Agent {
     constructor(private readonly tunnelPort: number) {
         super({ keepAlive: true, maxSockets: 16, maxFreeSockets: 8 });
@@ -68,12 +70,31 @@ class TunnelAgent extends https.Agent {
         options: https.RequestOptions,
         callback?: (error: Error | null, stream: Duplex) => void,
     ): undefined {
+        // Callback обязан быть вызван ровно один раз и при любом исходе.
+        // Иначе отменённый запрос (пользователь переключил трек) оставляет
+        // промис висеть навсегда: сокета ещё нет, а ошибки уже не будет.
+        let settled = false;
+        let timer: NodeJS.Timeout | null = null;
         const done = (error: Error | null, stream?: Duplex): void => {
+            if (settled) {
+                if (stream) stream.destroy();
+                return;
+            }
+            settled = true;
+            if (timer) {
+                clearTimeout(timer);
+                timer = null;
+            }
             callback?.(error, stream as Duplex);
         };
         const host = String(options.host ?? options.hostname ?? '');
         const port = Number(options.port ?? 443);
         const socket = net.connect(this.tunnelPort, '127.0.0.1');
+        timer = setTimeout(() => {
+            socket.destroy();
+            done(new Error('Туннель не подключился вовремя'));
+        }, TUNNEL_CONNECT_TIMEOUT_MS);
+        socket.once('close', () => done(new Error('Туннель закрыт до установки соединения')));
         socket.once('connect', () => {
             socket.write(`CONNECT ${host}:${port} HTTP/1.1\r\nHost: ${host}\r\n\r\n`);
             let buffer = '';

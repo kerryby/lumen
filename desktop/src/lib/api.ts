@@ -1,6 +1,7 @@
 import type {
     CredentialsStatus,
     PlaybackSource,
+    Playlist,
     ProviderId,
     RecommendationsResponse,
     SearchResponse,
@@ -153,6 +154,15 @@ export const api = {
 
     unlike: (key: string): Promise<{ ok: boolean }> =>
         request(`/api/library/${encodeURIComponent(key)}`, { method: 'DELETE' }),
+
+    reorderLibrary: (keys: string[]): Promise<{ ok: boolean }> =>
+        request('/api/library/order', { method: 'PUT', body: { keys } }),
+
+    playlists: (): Promise<{ playlists: Playlist[] }> => request('/api/playlists'),
+    createPlaylist: (name: string): Promise<{ playlist: Playlist }> => request('/api/playlists', { method: 'POST', body: { name } }),
+    deletePlaylist: (id: string): Promise<{ ok: boolean }> => request(`/api/playlists/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+    addPlaylistTrack: (id: string, track: Track): Promise<{ track: Track }> => request(`/api/playlists/${encodeURIComponent(id)}/tracks`, { method: 'POST', body: { track } }),
+    removePlaylistTrack: (id: string, key: string): Promise<{ ok: boolean }> => request(`/api/playlists/${encodeURIComponent(id)}/tracks/${encodeURIComponent(key)}`, { method: 'DELETE' }),
 
     history: (limit = 30): Promise<{ tracks: Track[] }> =>
         request(`/api/history?limit=${limit}`),

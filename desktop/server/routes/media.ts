@@ -77,7 +77,7 @@ async function openUpstream(
         headers: upstreamHeaders(request, resolved),
         redirect: 'follow',
     });
-    if ([401, 403, 404, 410].includes(response.status)) {
+    if ([401, 403, 404, 410, 429, 500, 502, 503, 504].includes(response.status)) {
         await response.body?.cancel();
         resolved = await resolveStream(track, context, true);
         if (resolved.kind !== 'file') {
@@ -146,7 +146,7 @@ async function pipeUpstream(
             reply.raw.once('drain', settle);
             reply.raw.once('close', settle);
         });
-    request.raw.on('close', abort);
+    reply.raw.on('close', abort);
     try {
         for (;;) {
             const { done, value } = await reader.read();
@@ -169,7 +169,7 @@ async function pipeUpstream(
         );
         reply.raw.destroy();
     } finally {
-        request.raw.off('close', abort);
+        reply.raw.off('close', abort);
     }
 }
 
@@ -291,7 +291,9 @@ export async function mediaRoutes(app: FastifyInstance): Promise<void> {
             const rewrite = (value: string): string => {
                 let absolute: string;
                 try {
-                    absolute = new URL(value, target).toString();
+                    const resolved = new URL(value, upstream.url || target.toString());
+                    if (resolved.protocol === 'data:') return value;
+                    absolute = resolved.toString();
                 } catch {
                     return value;
                 }

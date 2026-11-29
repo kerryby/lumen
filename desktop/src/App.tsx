@@ -9,6 +9,7 @@ import { ToastViewport, showToast } from './components/Toasts';
 import { TopBar } from './components/TopBar';
 import { api } from './lib/api';
 import { extractPalette } from './lib/palette';
+import type { FamiliarityFilter, LanguageFilter } from './lib/track-filters';
 import { applyAccent, applyAutoBackdrop, applyTheme } from './lib/themes';
 import { audioEngine, resetPlayer, usePlayerStore } from './store/player';
 import { useAuthStore } from './store/auth';
@@ -60,6 +61,10 @@ export function App() {
     const [searching, setSearching] = useState(false);
     const [searchError, setSearchError] = useState<string | null>(null);
     const [searchNonce, setSearchNonce] = useState(0);
+    const [searchLanguage, setSearchLanguage] = useState<LanguageFilter>('all');
+    const [searchFamiliarity, setSearchFamiliarity] = useState<FamiliarityFilter>('all');
+    const [recommendationLanguage, setRecommendationLanguage] = useState<LanguageFilter>('all');
+    const [recommendationFamiliarity, setRecommendationFamiliarity] = useState<FamiliarityFilter>('all');
 
     const [recommendations, setRecommendations] = useState<Track[]>([]);
     const [recommendationReason, setRecommendationReason] = useState('');
@@ -67,6 +72,7 @@ export function App() {
     const [recommendationsLoadingMore, setRecommendationsLoadingMore] = useState(false);
     const [recommendationsHasMore, setRecommendationsHasMore] = useState(false);
     const [recommendationsError, setRecommendationsError] = useState<string | null>(null);
+    const [recommendationsMoreError, setRecommendationsMoreError] = useState<string | null>(null);
     const [recommendationsAttempted, setRecommendationsAttempted] = useState(false);
     const recommendationsRequest = useRef(0);
     const recommendationsOffset = useRef(0);
@@ -103,6 +109,7 @@ export function App() {
         setRecommendationsLoadingMore(false);
         setRecommendationsHasMore(false);
         setRecommendationsError(null);
+        setRecommendationsMoreError(null);
         setRecommendationsAttempted(false);
         recommendationsOffset.current = 0;
         recommendationsHasMoreRef.current = false;
@@ -111,6 +118,18 @@ export function App() {
 
     useEffect(() => {
         applyTheme(settings.theme);
+        document.documentElement.dataset.appearance = settings.appearance;
+        if (settings.theme === 'custom') {
+            const value = settings.customColor;
+            const rgb: [number, number, number] = [
+                parseInt(value.slice(1, 3), 16),
+                parseInt(value.slice(3, 5), 16),
+                parseInt(value.slice(5, 7), 16),
+            ];
+            applyAccent(rgb, rgb);
+            applyAutoBackdrop(rgb);
+            return undefined;
+        }
         if (settings.theme !== 'auto') {
             return undefined;
         }
@@ -124,7 +143,7 @@ export function App() {
         return () => {
             cancelled = true;
         };
-    }, [settings.theme, currentTrack?.artworkUrl]);
+    }, [settings.theme, settings.customColor, settings.appearance, currentTrack?.artworkUrl]);
 
     useEffect(() => {
         audioEngine().setEq(settings.eqEnabled, settings.eqBands);
@@ -137,20 +156,6 @@ export function App() {
     useEffect(() => {
         audioEngine().setPlaybackRate(settings.playbackRate);
     }, [settings.playbackRate]);
-
-    useEffect(() => {
-        audioEngine().setSpatial({
-            dimension: settings.spatialDimension,
-            intensity: settings.spatialIntensity,
-            speed: settings.spatialSpeed,
-            reverb: settings.spatialReverb,
-        });
-    }, [
-        settings.spatialDimension,
-        settings.spatialIntensity,
-        settings.spatialSpeed,
-        settings.spatialReverb,
-    ]);
 
     useEffect(() => {
         contentRef.current?.scrollTo({ top: 0 });
@@ -192,22 +197,23 @@ export function App() {
             if (next.length === current.length) {
                 return current;
             }
-            return next.length > 0 ? next : ['soundcloud', 'yandex'];
+            return next;
         });
     }, [services]);
 
     useEffect(() => {
         const trimmed = query.trim();
-        if (trimmed.length < 2) {
+        if (trimmed.length < 2 || providers.length === 0) {
             setSearchResult(null);
             setSearchError(null);
             setSearching(false);
             return undefined;
         }
         const controller = new AbortController();
+        setSearchResult(null);
+        setSearchError(null);
+        setSearching(true);
         const timer = window.setTimeout(() => {
-            setSearching(true);
-            setSearchError(null);
             void api
                 .search(trimmed, providers, 10, controller.signal)
                 .then((result) => {
@@ -246,6 +252,7 @@ export function App() {
             const requestId = ++recommendationsRequest.current;
             recommendationsBusy.current = true;
             setRecommendationsAttempted(true);
+            setRecommendationsMoreError(null);
             if (isMore) {
                 setRecommendationsLoadingMore(true);
             } else {
@@ -277,9 +284,7 @@ export function App() {
                 const message =
                     error instanceof Error ? error.message : 'Не удалось собрать рекомендации';
                 if (isMore) {
-                    recommendationsHasMoreRef.current = false;
-                    setRecommendationsHasMore(false);
-                    showToast(message, 'error');
+                    setRecommendationsMoreError(message);
                 } else {
                     setRecommendationsError(message);
                 }
@@ -351,6 +356,10 @@ export function App() {
                                         error={searchError}
                                         onSuggestion={openSearch}
                                         onRetry={() => setSearchNonce((value) => value + 1)}
+                                        language={searchLanguage}
+                                        familiarity={searchFamiliarity}
+                                        onLanguageChange={setSearchLanguage}
+                                        onFamiliarityChange={setSearchFamiliarity}
                                     />
                                 ) : null}
                                 {view === 'library' ? (
@@ -358,15 +367,20 @@ export function App() {
                                 ) : null}
                                 {view === 'recommendations' ? (
                                     <RecommendationsView
-                                        tracks={recommendations}
+                                        tracks={recommendations.filter((track) => providers.includes(track.provider))}
                                         reason={recommendationReason}
                                         loading={recommendationsLoading}
                                         loadingMore={recommendationsLoadingMore}
                                         hasMore={recommendationsHasMore}
                                         error={recommendationsError}
+                                        moreError={recommendationsMoreError}
                                         onRefresh={() => void loadRecommendations('refresh')}
                                         onLoadMore={loadMoreRecommendations}
                                         onNavigateSearch={() => openSearch()}
+                                        language={recommendationLanguage}
+                                        familiarity={recommendationFamiliarity}
+                                        onLanguageChange={setRecommendationLanguage}
+                                        onFamiliarityChange={setRecommendationFamiliarity}
                                     />
                                 ) : null}
                                 {view === 'settings' ? <SettingsView /> : null}

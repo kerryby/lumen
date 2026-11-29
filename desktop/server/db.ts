@@ -95,6 +95,28 @@ export class Database {
                 PRIMARY KEY (user_id, track_key)
             );
 
+            CREATE TABLE IF NOT EXISTS library_order (
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                track_key TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                PRIMARY KEY (user_id, track_key)
+            );
+
+            CREATE TABLE IF NOT EXISTS playlists (
+                id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS playlist_tracks (
+                playlist_id TEXT NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
+                track_key TEXT NOT NULL,
+                data TEXT NOT NULL,
+                added_at INTEGER NOT NULL,
+                PRIMARY KEY (playlist_id, track_key)
+            );
+
             CREATE TABLE IF NOT EXISTS history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,

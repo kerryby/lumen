@@ -19,6 +19,7 @@ interface Bucket {
     g: number;
     b: number;
     count: number;
+    sample: [number, number, number];
     saturation: number;
     lightness: number;
 }
@@ -44,29 +45,6 @@ function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
         hue = ((rn - gn) / delta + 4) / 6;
     }
     return [hue, saturation, lightness];
-}
-
-function hslToRgb(h: number, s: number, l: number): [number, number, number] {
-    if (s === 0) {
-        const value = Math.round(l * 255);
-        return [value, value, value];
-    }
-    const hue2rgb = (p: number, q: number, t: number): number => {
-        let tt = t;
-        if (tt < 0) tt += 1;
-        if (tt > 1) tt -= 1;
-        if (tt < 1 / 6) return p + (q - p) * 6 * tt;
-        if (tt < 1 / 2) return q;
-        if (tt < 2 / 3) return p + (q - p) * (2 / 3 - tt) * 6;
-        return p;
-    };
-    const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-    const p = 2 * l - q;
-    return [
-        Math.round(hue2rgb(p, q, h + 1 / 3) * 255),
-        Math.round(hue2rgb(p, q, h) * 255),
-        Math.round(hue2rgb(p, q, h - 1 / 3) * 255),
-    ];
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -98,8 +76,7 @@ function analyze(image: HTMLImageElement): Palette {
         const b = data[index + 2] ?? 0;
         const alpha = data[index + 3] ?? 0;
         if (alpha < 200) continue;
-        const [saturation, lightness] = rgbToHsl(r, g, b);
-        if (saturation < 0.14 || lightness < 0.12 || lightness > 0.9) continue;
+        const [, saturation, lightness] = rgbToHsl(r, g, b);
         const key = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
         const bucket = buckets.get(key);
         if (bucket) {
@@ -115,6 +92,7 @@ function analyze(image: HTMLImageElement): Palette {
                 g,
                 b,
                 count: 1,
+                sample: [r, g, b],
                 saturation,
                 lightness,
             });
@@ -129,7 +107,7 @@ function analyze(image: HTMLImageElement): Palette {
             const [, saturation, lightness] = rgbToHsl(r, g, b);
             const balance = 1 - Math.abs(lightness - 0.45) * 1.6;
             return {
-                rgb: [r, g, b] as [number, number, number],
+                rgb: bucket.sample,
                 score: bucket.count * (0.6 + saturation * 3.2) * Math.max(0.2, balance),
                 hue: rgbToHsl(r, g, b)[0],
                 saturation,
@@ -149,27 +127,14 @@ function analyze(image: HTMLImageElement): Palette {
             return Math.min(diff, 1 - diff) > 0.1;
         }) ?? ranked[1] ?? first;
 
-    const accentHsl = rgbToHsl(first.rgb[0], first.rgb[1], first.rgb[2]);
-    const accent = hslToRgb(
-        accentHsl[0],
-        Math.min(0.95, Math.max(0.55, accentHsl[1])),
-        Math.min(0.64, Math.max(0.48, accentHsl[2])),
-    );
-    const secondHsl = rgbToHsl(second.rgb[0], second.rgb[1], second.rgb[2]);
-    const accent2 = hslToRgb(
-        (accentHsl[0] + 0.08) % 1,
-        Math.min(0.9, Math.max(0.5, secondHsl[1])),
-        0.6,
-    );
-
+    // Не создаём новые оттенки через HSL: тема «Трек» должна использовать
+    // только реальные цвета, найденные в обложке.
+    const accent = first.rgb.map(Math.round) as [number, number, number];
+    const accent2 = second.rgb.map(Math.round) as [number, number, number];
     return {
         accent,
         accent2,
-        dominant: [
-            Math.round(accent[0] * 0.35),
-            Math.round(accent[1] * 0.35),
-            Math.round(accent[2] * 0.35),
-        ],
+        dominant: accent,
     };
 }
 
